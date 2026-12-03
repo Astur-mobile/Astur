@@ -191,10 +191,13 @@ private interface AsturBackend {
 }
 
 class AsturAgent private constructor(
-    private val backend: AsturBackend
+    private val backend: AsturBackend,
+    private val build: String
 ) {
-    constructor() : this(UiAutomatorBackend())
-    constructor(instrumentation: Instrumentation) : this(UiAutomatorBackend(instrumentation))
+    constructor() : this(InstrumentationRegistry.getInstrumentation())
+    // Astur's own runner never registers with InstrumentationRegistry, so the
+    // build is read through the instrumentation the agent is given.
+    constructor(instrumentation: Instrumentation) : this(UiAutomatorBackend(instrumentation), agentBuild(instrumentation))
 
     fun dispatch(command: AsturCommand, expiresAt: Long? = null): AsturCommandResult {
         backend.expiresAt = expiresAt
@@ -332,7 +335,7 @@ class AsturAgent private constructor(
         return mapOf(
             "id" to "astur-android-uiautomator",
             "platform" to "android",
-            "version" to "0.1.0-alpha.0",
+            "version" to build,
             "protocolVersion" to 1,
             "capabilities" to supportedCapabilities
         )
@@ -532,6 +535,15 @@ class AsturAgent private constructor(
         private const val DEFAULT_LONG_PRESS_MS = 800L
         private const val DEFAULT_SWIPE_MS = 300L
         private const val DEFAULT_DRAG_MS = 700L
+
+        // Fingerprint of the agent sources. The build sets it as the APK's
+        // versionName (packages/android-agent/build.gradle.kts).
+        private fun agentBuild(instrumentation: Instrumentation): String =
+            runCatching {
+                val context = instrumentation.targetContext
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(context.packageName, 0).versionName
+            }.getOrNull()?.takeIf { it.isNotEmpty() } ?: "dev"
 
         private val supportedCapabilities = listOf(
             "agent.ping",
