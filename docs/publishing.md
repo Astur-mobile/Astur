@@ -129,14 +129,38 @@ npm pack selected public workspaces --dry-run
 npm publish selected workspaces --access public --provenance --tag <tag>
 ```
 
-Required repository secrets:
+### Trusted publishing
 
-- `NPM_TOKEN`
+The release workflow can publish without a long-lived npm token. npm calls this
+trusted publishing: the workflow proves who it is with a GitHub OIDC token, and
+npm accepts it for packages that list this workflow as a trusted publisher.
+Until a package has one, npm falls back to the `NPM_TOKEN` secret, so the
+workflow works before and after the switch.
 
-Required GitHub workflow permissions for npm provenance:
+To set it up, for each of the eight public packages (`@astur-mobile/protocol`,
+`core`, `android`, `ios`, `test`, `cli`, `astur-mobile` and `create-astur`), on
+npmjs.com open the package's **Settings > Trusted publishing**, choose GitHub
+Actions, and enter:
 
-- `contents: read`
-- `id-token: write`
+- Organization or user: `Astur-mobile`
+- Repository: `Astur`
+- Workflow filename: `release.yml` (the file name only)
+- Environment: leave empty
+- Allowed actions: tick `npm publish`. Publishers created since September 2026
+  only allow `npm stage publish` unless you tick it.
+
+npm does not check these settings when you save them; a mistake shows up as
+`ENEEDAUTH` on the next release. A new trusted publisher that has not published
+within two days expires and has to be added again.
+
+After a release has gone out this way, remove the `NPM_TOKEN` secret and, in
+each package's **Settings > Publishing access**, choose "Require two-factor
+authentication and disallow tokens". Trusted publishing keeps working.
+
+Requirements, which the workflow meets: npm 11.5.1 or newer (it installs npm
+11), Node 22.14 or newer, a GitHub-hosted runner, and the `id-token: write`
+permission. npm only generates provenance for packages published from a public
+repository.
 
 Before publishing, verify:
 
