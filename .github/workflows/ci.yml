@@ -18,6 +18,7 @@ jobs:
           - macos-latest
         node:
           - 22
+          - 24
 
     steps:
       - name: Checkout
@@ -40,3 +41,44 @@ jobs:
 
       - name: Unit tests
         run: npx vitest run
+
+  # The agents are built on users' machines (iOS) or committed as APKs
+  # (Android), so a change that breaks either would otherwise first show up
+  # for a user.
+  ios-agent:
+    name: Build the iOS agent
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build for testing
+        run: >
+          xcodebuild build-for-testing
+          -project packages/ios/assets/ios-xctest-agent/AsturIOSAgent.xcodeproj
+          -scheme AsturIOSAgent
+          -destination 'generic/platform=iOS Simulator'
+          -derivedDataPath "$RUNNER_TEMP/astur-ios-agent"
+          CODE_SIGNING_ALLOWED=NO
+
+  android-agent:
+    name: Build the Android agent
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check the Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v6
+
+      - name: Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Build the agent APKs
+        working-directory: packages/android-agent
+        run: ./gradlew assembleDebug assembleAndroidTest --console=plain

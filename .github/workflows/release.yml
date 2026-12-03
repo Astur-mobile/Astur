@@ -14,16 +14,28 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
   publish:
     name: Publish npm packages
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
 
     steps:
+      - name: Release from main only
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Releases are published from main. This run is on $GITHUB_REF."
+            exit 1
+          fi
+
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # This job runs dependency install scripts; keep the token out of them.
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -89,3 +101,25 @@ jobs:
             publish "packages/$pkg" || rc=1
           done
           exit $rc
+
+  # Its own job so the token that can push never sits next to npm install.
+  tag:
+    name: Tag the release
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Tag the release
+        run: |
+          version="v$(jq -r .version packages/astur-mobile/package.json)"
+          if git ls-remote --exit-code --tags origin "refs/tags/$version" >/dev/null; then
+            echo "::notice::$version is already tagged"
+            exit 0
+          fi
+          git tag "$version" "$GITHUB_SHA"
+          git push origin "refs/tags/$version"
