@@ -802,6 +802,9 @@ final class AsturAgent {
     }
 
     private func resolveElement(_ selector: AsturSelector, options: AsturElementActionOptions) throws -> XCUIElement {
+        // One timeout covers finding the element and it becoming actionable,
+        // so a button that enables a moment after it appears is still tapped.
+        let deadline = Date().addingTimeInterval(Double(max(0, options.wait.timeoutMs)) / 1_000)
         guard var element = waitForElementObject(selector, options: options.wait) else {
             throw elementNotFound(selector, options: options)
         }
@@ -818,8 +821,19 @@ final class AsturAgent {
             element = refreshed
         }
 
-        try ensureActionable(element, selector: selector, requirements: options.actionability)
-        return element
+        let poll = AsturGeometry.microseconds(milliseconds: min(max(50, options.wait.intervalMs), actionabilityPollMs))
+        while true {
+            guard let failure = actionabilityFailure(element, selector: selector, requirements: options.actionability) else {
+                return element
+            }
+
+            if Date() >= deadline {
+                throw failure
+            }
+
+            usleep(poll)
+            element = findElementObject(selector) ?? element
+        }
     }
 
     private func elementNotFound(_ selector: AsturSelector, options: AsturElementActionOptions) -> AsturAgentFailure {
@@ -857,13 +871,13 @@ final class AsturAgent {
         }
     }
 
-    private func ensureActionable(
+    private func actionabilityFailure(
         _ element: XCUIElement,
         selector: AsturSelector,
         requirements: AsturActionability
-    ) throws {
+    ) -> AsturAgentFailure? {
         if requirements.visible && !isVisible(element) {
-            throw AsturAgentFailure(
+            return AsturAgentFailure(
                 code: "ELEMENT_NOT_VISIBLE",
                 message: "Element is not visible.",
                 details: actionabilityFailureDetails(element, selector: selector, failed: "visible")
@@ -871,7 +885,7 @@ final class AsturAgent {
         }
 
         if requirements.enabled && !element.isEnabled {
-            throw AsturAgentFailure(
+            return AsturAgentFailure(
                 code: "ELEMENT_DISABLED",
                 message: "Element is disabled.",
                 details: actionabilityFailureDetails(element, selector: selector, failed: "enabled")
@@ -880,7 +894,7 @@ final class AsturAgent {
 
         let stable = requirements.stable ? isStable(element) : nil
         if requirements.stable && stable == false {
-            throw AsturAgentFailure(
+            return AsturAgentFailure(
                 code: "ELEMENT_UNSTABLE",
                 message: "Element bounds are not stable.",
                 details: actionabilityFailureDetails(element, selector: selector, failed: "stable", stable: stable)
@@ -888,12 +902,14 @@ final class AsturAgent {
         }
 
         if requirements.hittable && !element.isHittable {
-            throw AsturAgentFailure(
+            return AsturAgentFailure(
                 code: "ELEMENT_NOT_HITTABLE",
                 message: "Element is not hittable.",
                 details: actionabilityFailureDetails(element, selector: selector, failed: "hittable", stable: stable)
             )
         }
+
+        return nil
     }
 
     private func locatorFailureDetails(
@@ -1980,6 +1996,7 @@ private let defaultSwipeMs = 200     // 200ms (was 300ms) — faster swipe gestu
 private let defaultDragMs = 400      // 400ms (was 700ms) — faster drag gestures
 private let maxFullTreeNodes = 1_200 // cap for full-hierarchy snapshot tree payload (breadth)
 private let maxFullTreeDepth = 40     // cap for full-hierarchy snapshot tree depth (bounds deep WebView DOMs)
+private let actionabilityPollMs = 100 // how often an action re-checks a found element that is not actionable yet
 private let maxTreeSnapshotChildren = 48
 private let maxTreeSnapshotOtherScan = 16
 private let maxTreeSnapshotOtherPerQuery = 6
