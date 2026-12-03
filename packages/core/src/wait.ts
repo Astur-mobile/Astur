@@ -1,4 +1,4 @@
-import { TimeoutError } from './errors.js';
+import { isRetryableError, TimeoutError } from './errors.js';
 
 export interface WaitOptions {
   timeout?: number;
@@ -19,6 +19,9 @@ export interface WaitOptions {
  * error — a retry loop that can block for minutes makes `{ timeout: 400 }`
  * meaningless. See `FlutterVmService.evaluateStringStable` for the pattern:
  * a wall-clock budget threaded down into each request.
+ *
+ * An error marked `retryable: false` (see `isRetryableError`) is rethrown
+ * straight away: waiting out the deadline cannot fix it.
  */
 export async function waitFor<T>(
   predicate: () => Promise<T | undefined | false | null>,
@@ -36,6 +39,9 @@ export async function waitFor<T>(
         return value;
       }
     } catch (error) {
+      if (!isRetryableError(error)) {
+        throw error;
+      }
       lastError = error;
     }
 

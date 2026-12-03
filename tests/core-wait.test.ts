@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TimeoutError, waitFor } from '@astur-mobile/core';
+import { AsturError, TimeoutError, waitFor } from '@astur-mobile/core';
 
 describe('waitFor', () => {
   it('resolves once the predicate returns a truthy value', async () => {
@@ -54,5 +54,36 @@ describe('waitFor', () => {
         lastError: expect.any(Error)
       }
     } satisfies Partial<TimeoutError>);
+  });
+  it('stops at once on an error that waiting cannot fix', async () => {
+    let attempts = 0;
+    const startedAt = Date.now();
+
+    await expect(waitFor(
+      async () => {
+        attempts += 1;
+        throw new AsturError('IOS_XCTEST_AGENT_EXITED', 'the agent exited', undefined, { retryable: false });
+      },
+      { timeout: 2_000, interval: 10 }
+    )).rejects.toMatchObject({ code: 'IOS_XCTEST_AGENT_EXITED' });
+
+    expect(attempts).toBe(1);
+    expect(Date.now() - startedAt).toBeLessThan(500);
+  });
+
+  it('keeps retrying an AsturError that may clear up', async () => {
+    let attempts = 0;
+
+    const value = await waitFor(
+      async () => {
+        attempts += 1;
+        if (attempts < 3) throw new AsturError('AGENT_TRANSPORT_FAILED', 'connection reset');
+        return 'ready';
+      },
+      { timeout: 1_000, interval: 1 }
+    );
+
+    expect(value).toBe('ready');
+    expect(attempts).toBe(3);
   });
 });

@@ -18,6 +18,7 @@ import { createAndroidDriver } from '@astur-mobile/android';
 import {
   by,
   checkedStateOf,
+  isRetryableError,
   delay,
   MobileLocator,
   subtreeText,
@@ -1161,7 +1162,8 @@ type NegatedReading = { value: boolean | typeof ABSENT } | { error: unknown };
  *
  * Only a clean reading can pass. A probe that throws (the device or page could
  * not be read) is retried, and if the deadline arrives on an error the
- * assertion fails whichever way it was written. An absent element satisfies
+ * assertion fails whichever way it was written. An error that cannot clear up
+ * (the agent exited) fails it at once. An absent element satisfies
  * neither side of an attribute assertion, as in Playwright; matchers where
  * absence has a meaning (visible, hidden, exist) answer the probe themselves.
  *
@@ -1187,6 +1189,9 @@ async function runNegatedAssertion(
       last = { value };
     } catch (error) {
       last = { error };
+      if (!isRetryableError(error)) {
+        break;
+      }
     }
 
     await delay(interval);
