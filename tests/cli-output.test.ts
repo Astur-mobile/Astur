@@ -540,4 +540,26 @@ describe('CLI platform-aware output', () => {
     expect(html).toContain('<button class="code-tab active" data-lang="typescript">TypeScript</button>');
     expect(html).toContain('<button class="code-tab" data-lang="javascript">JavaScript</button>');
   });
+
+  it('keeps a device name from closing the bootstrap script', () => {
+    // Device names are not ours to trust: an iPhone's name is whatever its
+    // owner typed, and a remote device's comes from the remote. The page puts
+    // the device in a <script>, where "</script>" would end it early and run
+    // whatever follows in a page that can drive the device.
+    const name = '</script><script>window.pwned = 1</script>\u2028\u2029';
+    const html = __testing.inspectorServer.buildInspectorHtml({
+      id: 'ABC',
+      name,
+      platform: 'ios',
+      kind: 'real',
+      state: 'online'
+    });
+
+    const bootstrap = html.match(/let currentDevice = ([^\n]*);\n/)?.[1];
+    expect(bootstrap).toBeDefined();
+    expect(bootstrap).not.toMatch(/<\/script/i);
+    expect(bootstrap).not.toMatch(/[\u2028\u2029]/);
+    // Still the same value once the browser parses it.
+    expect(JSON.parse(bootstrap!).name).toBe(name);
+  });
 });
