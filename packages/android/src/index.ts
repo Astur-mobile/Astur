@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream, existsSync, readdirSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
-import type { ChildProcess } from 'node:child_process';
+import { spawnSync, type ChildProcess } from 'node:child_process';
 import { get as httpGet, request as httpRequest } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
@@ -111,6 +111,47 @@ interface AndroidNativeAgentRuntime {
   packageName?: string;
   testPackage?: string;
   process?: ChildProcess;
+}
+
+/**
+ * Agents this process started and has not stopped yet. The instrumentation
+ * runs on the device, not here: when the test process dies without closing
+ * its session (an uncaught error, process.exit, the terminal closing), the
+ * agent keeps running there and keeps answering on its port until the next
+ * Astur session clears it. Sessions leave this set when they close.
+ */
+const runningAndroidAgents = new Map<AndroidNativeAgentRuntime, { adbPath: string; deviceId: string }>();
+let androidAgentExitHandlerInstalled = false;
+
+function stopOnExit(runtime: AndroidNativeAgentRuntime, adbPath: string, deviceId: string): void {
+  runningAndroidAgents.set(runtime, { adbPath, deviceId });
+  if (androidAgentExitHandlerInstalled) {
+    return;
+  }
+  androidAgentExitHandlerInstalled = true;
+
+  // Only synchronous work runs on 'exit', hence spawnSync. Closing the
+  // terminal sends SIGHUP, which skips 'exit' unless handled, as on iOS.
+  process.once('exit', stopAndroidAgentsLeftRunning);
+  process.once('SIGHUP', () => {
+    stopAndroidAgentsLeftRunning();
+    process.exit(129);
+  });
+}
+
+function stopAndroidAgentsLeftRunning(): void {
+  for (const [runtime, { adbPath, deviceId }] of runningAndroidAgents) {
+    runtime.process?.kill('SIGKILL');
+    const commands = [
+      runtime.testPackage && ['shell', 'am', 'force-stop', runtime.testPackage],
+      runtime.packageName && ['shell', 'am', 'force-stop', runtime.packageName],
+      runtime.hostPort && ['forward', '--remove', `tcp:${runtime.hostPort}`]
+    ].filter((args): args is string[] => Array.isArray(args));
+    for (const args of commands) {
+      spawnSync(adbPath, ['-s', deviceId, ...args], { stdio: 'ignore', timeout: 3_000 });
+    }
+  }
+  runningAndroidAgents.clear();
 }
 
 interface FlutterRuntime {
@@ -494,13 +535,15 @@ export class AndroidDriver implements PlatformDriver {
 
       const client = await waitForAndroidAgent(endpoint, capabilities, token);
 
-      return {
+      const runtime: AndroidNativeAgentRuntime = {
         client,
         hostPort,
         packageName: config.packageName,
         testPackage: config.testPackage,
         process: agentProcess
       };
+      stopOnExit(runtime, this.adbPath, device.id);
+      return runtime;
     } catch (error) {
       agentProcess?.kill('SIGINT');
       await adb(['forward', '--remove', `tcp:${hostPort}`]).catch(() => undefined);
@@ -824,6 +867,10 @@ class AndroidSession implements PlatformSession {
       [...this.forwardedWebViewPorts].map((port) => this.adb(['forward', '--remove', `tcp:${port}`]).catch(() => undefined))
     );
     this.forwardedWebViewPorts.clear();
+
+    if (this.nativeAgentRuntime) {
+      runningAndroidAgents.delete(this.nativeAgentRuntime);
+    }
 
     if (this.nativeAgentRuntime?.hostPort) {
       await this.adb(['forward', '--remove', `tcp:${this.nativeAgentRuntime.hostPort}`]).catch(() => undefined);
@@ -3143,3 +3190,8 @@ function allowsLegacyFallback(
       return true;
   }
 }
+
+/** Internals exercised directly by the unit tests. Not part of the public API. */
+export const __testing = {
+  stopAndroidAgentsLeftRunning
+};
