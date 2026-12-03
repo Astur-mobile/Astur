@@ -96,6 +96,13 @@ describe('CLI platform-aware output', () => {
     expect(config).toContain("bundleId: 'com.example.demo'");
   });
 
+  it('only offers device targets that can run tests today', () => {
+    const { android, ios } = __testing.initTargetChoices;
+
+    expect(android.map((choice) => choice.value)).toEqual(['emulator', 'real']);
+    expect(ios.map((choice) => choice.value)).toEqual(['simulator', 'real']);
+  });
+
   it('omits device kind when a concrete device id or simulator name is enough', () => {
     const files = __testing.buildInitFiles({
       ...__testing.defaultInitAnswers(),

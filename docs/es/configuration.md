@@ -229,7 +229,7 @@ Usa `npx astur-mobile devices` para ver identificadores y nombres. Prefiere `dev
 | `wipeData` | añade `-wipe-data` cuando Astur arranca el emulador | no se usa | no se usa | no se usa |
 | `bootTimeout` | espera máxima a que termine el arranque del emulador | no se usa | no se usa | no se usa |
 | `emulatorArgs` | argumentos adicionales del emulador | no se usa | no se usa | no se usa |
-| `cloud` | solo esqueleto de BrowserStack | solo esqueleto de BrowserStack | solo esqueleto de BrowserStack | solo esqueleto de BrowserStack |
+| `cloud` | reservado para dispositivos en la nube, aún no soportado | reservado para dispositivos en la nube, aún no soportado | reservado para dispositivos en la nube, aún no soportado | reservado para dispositivos en la nube, aún no soportado |
 
 Los identificadores de dispositivos Android salen de:
 
