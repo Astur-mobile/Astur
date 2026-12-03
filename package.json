@@ -4,6 +4,9 @@
   "private": true,
   "description": "Astur monorepo for device-native mobile automation.",
   "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22"
+  },
   "author": "Amr Salem",
   "type": "module",
   "workspaces": [
