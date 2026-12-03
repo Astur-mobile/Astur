@@ -75,18 +75,6 @@ private struct TextInputProfile {
     let empty: Bool
 }
 
-private struct AsturPoint {
-    let x: Int
-    let y: Int
-
-    func toDictionary() -> [String: Int] {
-        [
-            "x": x,
-            "y": y
-        ]
-    }
-}
-
 private struct AsturElementDragTarget {
     let point: AsturPoint?
     let selector: AsturSelector?
@@ -104,21 +92,6 @@ private struct AsturDragGesture {
     let durationMs: Int
 }
 
-private struct AsturBounds {
-    let x: Int
-    let y: Int
-    let width: Int
-    let height: Int
-
-    func toDictionary() -> [String: Int] {
-        [
-            "x": x,
-            "y": y,
-            "width": width,
-            "height": height
-        ]
-    }
-}
 
 private struct AsturElementSnapshot {
     let id: String?
@@ -519,7 +492,7 @@ final class AsturAgent {
             value: nil,
             type: elementTypeName(app.elementType),
             enabled: true,
-            visible: !appFrame.isEmpty,
+            visible: AsturGeometry.isMeasurable(appFrame) && !appFrame.isEmpty,
             selected: nil,
             focused: nil,
             bounds: bounds(appFrame),
@@ -543,7 +516,7 @@ final class AsturAgent {
         let label = snapshot.label.nonEmpty
         let value = stringValue(snapshot.value)?.nonEmpty
         let placeholder = snapshot.placeholderValue?.nonEmpty
-        let visible = !frame.isEmpty && (viewport.isEmpty || frame.intersects(viewport))
+        let visible = AsturGeometry.isShown(frame, in: viewport, ifViewportUnknown: true)
 
         var children: [AsturElementSnapshot] = []
         // Bound recursion depth so a deeply-nested WebView DOM can't explode the
@@ -732,7 +705,7 @@ final class AsturAgent {
         }
 
         element.tap()
-        usleep(UInt32(max(30, intervalMs!) * 1_000))
+        usleep(AsturGeometry.microseconds(milliseconds: intervalMs!, minimum: 30))
         element.tap()
     }
 
@@ -743,7 +716,7 @@ final class AsturAgent {
         }
 
         coordinate.tap()
-        usleep(UInt32(max(30, intervalMs!) * 1_000))
+        usleep(AsturGeometry.microseconds(milliseconds: intervalMs!, minimum: 30))
         coordinate.tap()
     }
 
@@ -992,7 +965,7 @@ final class AsturAgent {
         }
 
         let deadline = Date().addingTimeInterval(Double(max(0, options.timeoutMs)) / 1_000)
-        let interval = UInt32(max(30, options.intervalMs) * 1_000)
+        let interval = AsturGeometry.microseconds(milliseconds: options.intervalMs, minimum: 30)
 
         while Date() < deadline {
             usleep(interval)
@@ -1018,7 +991,7 @@ final class AsturAgent {
         }
 
         let deadline = Date().addingTimeInterval(Double(max(0, options.timeoutMs)) / 1_000)
-        let interval = UInt32(max(30, options.intervalMs) * 1_000)
+        let interval = AsturGeometry.microseconds(milliseconds: options.intervalMs, minimum: 30)
 
         while Date() < deadline {
             usleep(interval)
@@ -1344,14 +1317,7 @@ final class AsturAgent {
     }
 
     private func clamp(_ point: AsturPoint) -> AsturPoint {
-        let frame = app.frame
-        let maxX = max(1, Int(frame.maxX.rounded(.down)) - 1)
-        let maxY = max(1, Int(frame.maxY.rounded(.down)) - 1)
-
-        return AsturPoint(
-            x: min(max(0, point.x), maxX),
-            y: min(max(0, point.y), maxY)
-        )
+        AsturGeometry.clamp(point, to: app.frame)
     }
 
     private func clearText(_ element: XCUIElement) {
@@ -1494,8 +1460,7 @@ final class AsturAgent {
             return false
         }
 
-        let frame = element.frame
-        return !frame.isEmpty && frame.intersects(app.frame)
+        return AsturGeometry.isShown(element.frame, in: app.frame, ifViewportUnknown: false)
     }
 
     private func isStable(_ element: XCUIElement) -> Bool {
@@ -1691,8 +1656,8 @@ final class AsturAgent {
         if snapshot.type == "XCUIElementTypeOther" {
             let coversViewport = snapshot.bounds.x <= 1
                 && snapshot.bounds.y <= 1
-                && snapshot.bounds.width >= max(1, Int(viewport.width.rounded()) - 2)
-                && snapshot.bounds.height >= max(1, Int(viewport.height.rounded()) - 2)
+                && snapshot.bounds.width >= max(1, AsturGeometry.safeInt(viewport.width) - 2)
+                && snapshot.bounds.height >= max(1, AsturGeometry.safeInt(viewport.height) - 2)
             return hasName && !coversViewport
         }
 
@@ -1745,7 +1710,7 @@ final class AsturAgent {
         let frame = element.frame
         let label = element.label.nonEmpty
         let value = lightweightSnapshotValue(element, type: elementType)
-        let visible = !frame.isEmpty && (viewport.isEmpty || frame.intersects(viewport))
+        let visible = AsturGeometry.isShown(frame, in: viewport, ifViewportUnknown: true)
         let children = treeChildElements(element, type: elementType, frame: frame, viewport: viewport)
             .map { treeLeafSnapshot($0, viewport: viewport) }
             .filter { isUsefulTreeSnapshot($0, viewport: viewport) }
@@ -1770,7 +1735,7 @@ final class AsturAgent {
         let frame = element.frame
         let label = element.label.nonEmpty
         let value = lightweightSnapshotValue(element, type: elementType)
-        let visible = !frame.isEmpty && (viewport.isEmpty || frame.intersects(viewport))
+        let visible = AsturGeometry.isShown(frame, in: viewport, ifViewportUnknown: true)
 
         return AsturElementSnapshot(
             id: element.identifier.nonEmpty,
@@ -1848,12 +1813,7 @@ final class AsturAgent {
     }
 
     private func bounds(_ frame: CGRect) -> AsturBounds {
-        AsturBounds(
-            x: Int(frame.minX.rounded()),
-            y: Int(frame.minY.rounded()),
-            width: max(0, Int(frame.width.rounded())),
-            height: max(0, Int(frame.height.rounded()))
-        )
+        AsturGeometry.bounds(frame)
     }
 
     private func parseSelectorFromParams(_ params: [String: Any]) throws -> AsturSelector {
