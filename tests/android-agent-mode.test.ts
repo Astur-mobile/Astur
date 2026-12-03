@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createAndroidDriver } from '@astur-mobile/android';
+import { __testing as androidInternals, createAndroidDriver } from '@astur-mobile/android';
 import {
   AsturError,
   by,
@@ -1064,6 +1064,61 @@ describe('Android native-agent mode', () => {
       for (const request of server.requests) {
         expect([`Bearer ${tokens[0]}`, `Bearer ${tokens[1]}`]).toContain(request.authorization);
       }
+    });
+  });
+
+  describe('when the test process exits without closing the session', () => {
+    let adb: FakeAdb;
+    let previousHostPort: string | undefined;
+
+    beforeEach(async () => {
+      adb = createFakeAdb();
+      previousHostPort = process.env.ASTUR_ANDROID_AGENT_HOST_PORT;
+      const server = await createAgentServer((request) => ({
+        body: ok(request.id, request.method === 'agent.ping' ? ANDROID_AGENT_INFO : ANDROID_TREE)
+      }));
+      servers.push(server);
+      process.env.ASTUR_ANDROID_AGENT_HOST_PORT = new URL(server.endpoint).port;
+    });
+
+    afterEach(() => {
+      adb.dispose();
+      if (previousHostPort === undefined) {
+        delete process.env.ASTUR_ANDROID_AGENT_HOST_PORT;
+      } else {
+        process.env.ASTUR_ANDROID_AGENT_HOST_PORT = previousHostPort;
+      }
+    });
+
+    const openSession = () => createDriver(adb.path).createSession(normalizeCapabilities({
+      platform: 'android',
+      device: { id: ANDROID_DEVICE.id },
+      agent: { mode: 'required', launchTimeout: 10_000, commandTimeout: 2_000 }
+    }));
+    const cleanupCalls = (calls: string[]) => calls.filter((call) => / (force-stop|forward --remove) /.test(` ${call} `));
+
+    it('stops the agent it started, which would otherwise keep running on the device', async () => {
+      const session = await openSession();
+      const before = adb.calls().length;
+
+      androidInternals.stopAndroidAgentsLeftRunning();
+
+      expect(cleanupCalls(adb.calls().slice(before))).toEqual([
+        `-s ${ANDROID_DEVICE.id} shell am force-stop dev.astur.agent.test`,
+        `-s ${ANDROID_DEVICE.id} shell am force-stop dev.astur.agent`,
+        `-s ${ANDROID_DEVICE.id} forward --remove tcp:${process.env.ASTUR_ANDROID_AGENT_HOST_PORT}`
+      ]);
+      await session.close();
+    });
+
+    it('leaves alone an agent whose session was closed', async () => {
+      const session = await openSession();
+      await session.close();
+      const before = adb.calls().length;
+
+      androidInternals.stopAndroidAgentsLeftRunning();
+
+      expect(cleanupCalls(adb.calls().slice(before))).toEqual([]);
     });
   });
 });
