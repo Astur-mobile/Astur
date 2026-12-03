@@ -164,6 +164,13 @@ private interface AsturBackend {
      * start a side effect, or null when the host sent no budget.
      */
     var expiresAt: Long?
+
+    /**
+     * Whether the running command has started sending input to the device.
+     * A failed command reports it to the host as `executed`, which is how the
+     * host knows whether trying the action another way could do it twice.
+     */
+    var inputSent: Boolean
     fun getTree(): AsturElementSnapshot
     fun findElement(selector: AsturSelector): AsturElementSnapshot?
     fun findElements(selector: AsturSelector): List<AsturElementSnapshot>
@@ -191,6 +198,7 @@ class AsturAgent private constructor(
 
     fun dispatch(command: AsturCommand, expiresAt: Long? = null): AsturCommandResult {
         backend.expiresAt = expiresAt
+        backend.inputSent = false
         return try {
             when (command.method) {
                 "agent.ping" -> ok(command.id, agentInfo())
@@ -307,14 +315,14 @@ class AsturAgent private constructor(
             }
         } catch (error: AsturAgentException) {
             error(command.id, error.code, error.message ?: "Unknown agent failure", error.details)
-                .copy(executed = error.executed)
+                .copy(executed = error.executed ?: backend.inputSent)
         } catch (error: Throwable) {
             error(
                 command.id,
                 "INTERNAL_ERROR",
                 "Unhandled Android UIAutomator agent failure.",
                 mapOf("cause" to (error.message ?: error.javaClass.simpleName))
-            )
+            ).copy(executed = backend.inputSent)
         } finally {
             backend.expiresAt = null
         }
@@ -554,6 +562,12 @@ private class UiAutomatorBackend(
     private val device: UiDevice = UiDevice.getInstance(instrumentation)
 ) : AsturBackend {
     override var expiresAt: Long? = null
+    override var inputSent: Boolean = false
+
+    /** Called right before anything that can reach the app: a click, text, a gesture, a key. */
+    private fun sendingInput() {
+        inputSent = true
+    }
 
     override fun getTree(): AsturElementSnapshot {
         val root = resolveTreeRoot()
@@ -602,7 +616,7 @@ private class UiAutomatorBackend(
         // Button parent with the actionable semantics node beneath it). Only
         // treat direct click as success when the resolved node is clickable;
         // otherwise tap its center so the descendant receives the gesture.
-        val directClick = if (element.isClickable) runCatching { element.click() } else null
+        val directClick = if (element.isClickable) runCatching { sendingInput(); element.click() } else null
         if (directClick?.isSuccess == true) {
             return
         }
@@ -641,6 +655,7 @@ private class UiAutomatorBackend(
 
     override fun fillElement(selector: AsturSelector, value: String, options: AsturElementActionOptions, clear: Boolean) {
         val element = resolveElement(selector, options)
+        sendingInput()
 
         if (clear) {
             runCatching { element.setText("") }
@@ -676,6 +691,7 @@ private class UiAutomatorBackend(
         val start = centerOf(safeBounds(source))
         val durationMs = options.durationMs ?: 500L
 
+        sendingInput()
         val succeeded = device.swipe(
             start.x,
             start.y,
@@ -747,6 +763,7 @@ private class UiAutomatorBackend(
         val start = clampPoint(gesture.start)
         val end = clampPoint(gesture.end)
 
+        sendingInput()
         if (!device.swipe(start.x, start.y, end.x, end.y, stepsFromDuration(gesture.durationMs))) {
             throw AsturAgentException(
                 "GESTURE_SWIPE_FAILED",
@@ -764,6 +781,7 @@ private class UiAutomatorBackend(
         val start = clampPoint(gesture.start)
         val end = clampPoint(gesture.end)
 
+        sendingInput()
         if (!device.swipe(start.x, start.y, end.x, end.y, stepsFromDuration(gesture.durationMs))) {
             throw AsturAgentException(
                 "GESTURE_DRAG_FAILED",
@@ -778,6 +796,7 @@ private class UiAutomatorBackend(
     }
 
     override fun setOrientation(orientation: String) {
+        sendingInput()
         when (orientation) {
             "portrait" -> device.setOrientationNatural()
             "landscape", "landscape-left" -> device.setOrientationLeft()
@@ -855,6 +874,7 @@ private class UiAutomatorBackend(
             return
         }
 
+        sendingInput()
         device.pressBack()
 
         val deadline = System.currentTimeMillis() + 1_500L
@@ -876,7 +896,10 @@ private class UiAutomatorBackend(
         val wait = expiresAt
             ?.let { options.wait.copy(timeoutMs = min(options.wait.timeoutMs, remainingBudgetMs())) }
             ?: options.wait
-        val element = waitForObject(selector, wait)
+        // One timeout covers finding the element and it becoming actionable,
+        // so a button that enables a moment after it appears is still tapped.
+        val deadline = System.currentTimeMillis() + wait.timeoutMs.coerceAtLeast(0)
+        var element = waitForObject(selector, wait)
         ensureWithinBudget()
         if (element == null) {
             throw AsturAgentException(
@@ -886,9 +909,20 @@ private class UiAutomatorBackend(
             )
         }
 
-        ensureActionable(element, selector, options.actionability)
-        ensureWithinBudget()
-        return element
+        while (true) {
+            val failure = actionabilityFailure(element!!, selector, options.actionability)
+            if (failure == null) {
+                ensureWithinBudget()
+                return element
+            }
+
+            if (System.currentTimeMillis() >= deadline) {
+                throw failure
+            }
+
+            sleep(min(wait.intervalMs.coerceAtLeast(50), ACTIONABILITY_POLL_MS))
+            element = findObject(selector) ?: element
+        }
     }
 
     private fun remainingBudgetMs(): Long {
@@ -905,9 +939,14 @@ private class UiAutomatorBackend(
         }
     }
 
-    private fun ensureActionable(element: UiObject2, selector: AsturSelector, requirements: AsturActionability) {
+    /** Why `element` cannot be acted on right now, or null when it can. */
+    private fun actionabilityFailure(
+        element: UiObject2,
+        selector: AsturSelector,
+        requirements: AsturActionability
+    ): AsturAgentException? {
         if (requirements.visible && !isVisible(element)) {
-            throw AsturAgentException(
+            return AsturAgentException(
                 "ELEMENT_NOT_VISIBLE",
                 "Element is not visible.",
                 actionabilityFailureDetails(element, selector, "visible")
@@ -915,7 +954,7 @@ private class UiAutomatorBackend(
         }
 
         if (requirements.enabled && !runCatching { element.isEnabled }.getOrDefault(false)) {
-            throw AsturAgentException(
+            return AsturAgentException(
                 "ELEMENT_DISABLED",
                 "Element is disabled.",
                 actionabilityFailureDetails(element, selector, "enabled")
@@ -924,7 +963,7 @@ private class UiAutomatorBackend(
 
         val stable = if (requirements.stable) isStable(element) else null
         if (requirements.stable && stable != true) {
-            throw AsturAgentException(
+            return AsturAgentException(
                 "ELEMENT_UNSTABLE",
                 "Element bounds are not stable.",
                 actionabilityFailureDetails(element, selector, "stable", stable)
@@ -938,13 +977,15 @@ private class UiAutomatorBackend(
             val withinScreen = bounds.centerX() in 0 until screenWidth && bounds.centerY() in 0 until screenHeight
 
             if (!isVisible(element) || !runCatching { element.isEnabled }.getOrDefault(false) || !withinScreen) {
-                throw AsturAgentException(
+                return AsturAgentException(
                     "ELEMENT_NOT_HITTABLE",
                     "Element is not hittable.",
                     actionabilityFailureDetails(element, selector, "hittable", stable)
                 )
             }
         }
+
+        return null
     }
 
     private fun locatorFailureDetails(
@@ -1406,11 +1447,13 @@ private class UiAutomatorBackend(
 
     private fun clickPoint(point: AsturPoint): Boolean {
         val target = clampPoint(point)
+        sendingInput()
         return injectTap(target) || device.click(target.x, target.y)
     }
 
     private fun pressPoint(point: AsturPoint, durationMs: Long): Boolean {
         val target = clampPoint(point)
+        sendingInput()
         val downTime = SystemClock.uptimeMillis()
         val down = motionEvent(downTime, downTime, MotionEvent.ACTION_DOWN, target)
         val downSent = runCatching { instrumentation.uiAutomation.injectInputEvent(down, true) }.getOrDefault(false)
@@ -1604,6 +1647,9 @@ private fun Map<String, Any?>.longValue(key: String): Long? {
         )
     }
 }
+
+/** How often an element that was found but is not yet actionable is checked again. */
+private const val ACTIONABILITY_POLL_MS = 100L
 
 private class AsturAgentException(
     val code: String,
