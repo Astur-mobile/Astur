@@ -811,6 +811,9 @@ export interface CommandResult<TResult = unknown> {
   };
 }
 
+/** The agent protocol this host speaks; an agent must report the same in agent.ping. */
+export const NATIVE_AGENT_PROTOCOL_VERSION = 1;
+
 export interface NativeAgentInfo {
   id: string;
   platform: PlatformName;

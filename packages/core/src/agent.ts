@@ -8,6 +8,7 @@ import type {
   NativeAgentMethod,
   PlatformName
 } from '@astur-mobile/protocol';
+import { NATIVE_AGENT_PROTOCOL_VERSION } from '@astur-mobile/protocol';
 import { AsturError } from './errors.js';
 
 export interface NativeAgentClient {
@@ -67,6 +68,20 @@ export async function connectNativeAgentClient(options: NativeAgentClientOptions
         reportedPlatform: info.platform,
         info
       }
+    );
+  }
+
+  if (info.protocolVersion !== NATIVE_AGENT_PROTOCOL_VERSION) {
+    throw new AsturError(
+      'AGENT_PROTOCOL_MISMATCH',
+      `Native agent at ${client.endpoint} (version ${info.version ?? 'unknown'}) speaks protocol ${info.protocolVersion ?? 'unknown'}, but this Astur speaks protocol ${NATIVE_AGENT_PROTOCOL_VERSION}. Use the agent that ships with the installed @astur-mobile packages.`,
+      {
+        endpoint: client.endpoint,
+        expectedProtocolVersion: NATIVE_AGENT_PROTOCOL_VERSION,
+        reportedProtocolVersion: info.protocolVersion,
+        info
+      },
+      { retryable: false }
     );
   }
 

@@ -216,6 +216,30 @@ describe('native agent client', () => {
     } satisfies Partial<AsturError>);
   });
 
+  it.each([
+    ['a newer protocol', 2],
+    ['no protocol version', undefined]
+  ])('refuses an agent that speaks %s', async (_label, protocolVersion) => {
+    const server = await createAgentServer((request) => ({
+      body: ok(request.id, {
+        id: 'astur-android-uiautomator',
+        platform: 'android',
+        version: '9.0.0',
+        protocolVersion,
+        capabilities: ['agent.ping']
+      })
+    }));
+    servers.push(server);
+
+    await expect(connectNativeAgentClient({
+      endpoint: server.endpoint,
+      platform: 'android'
+    })).rejects.toMatchObject({
+      code: 'AGENT_PROTOCOL_MISMATCH',
+      retryable: false
+    } satisfies Partial<AsturError>);
+  });
+
   it('surfaces non-2xx responses as transport failures', async () => {
     const client = await connectNativeAgentClient({
       endpoint: 'http://127.0.0.1:8787',
