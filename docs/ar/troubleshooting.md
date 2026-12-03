@@ -121,7 +121,8 @@ xcrun simctl list devices available
 - تأكد من تشغيل المحاكي عبر: `xcrun simctl list devices booted`.
 - تأكد من تثبيت التطبيق وتطابق `app.bundleId`.
 - أحياناً يكون التشغيل الأول (البارد) من Xcode بطيئاً. أعد المحاولة، فالتشغيل الثاني يستفيد من ذاكرة التخزين (DerivedData) وسيكون أسرع.
-- في بيئات التكامل المستمر (CI) البطيئة، قد تحتاج لزيادة `agent.launchTimeout` أو ضبط محاولات البدء `ASTUR_IOS_AGENT_START_ATTEMPTS=3`.
+- في بيئات التكامل المستمر (CI) البطيئة، قد تحتاج لزيادة `agent.launchTimeout` أو ضبط محاولات البدء `ASTUR_IOS_AGENT_START_ATTEMPTS=3`. ومع `codegen`/`inspect` مرّر `--launch-timeout <ms>`.
+- تذكر رسالة الخطأ المجلد الذي يحوي نتائج اختبار xcodebuild؛ افتح ملف الـ `.xcresult` فيه باستخدام Xcode لمعرفة سبب عدم بدء الـ runner.
 
 ---
 
