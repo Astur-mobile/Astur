@@ -46,6 +46,7 @@ import {
   connectNativeAgentClient,
   delay,
   FLUTTER_NETWORK_CAPABILITIES,
+  formatSelector,
   isPrintableCharacter,
   resolveRedactionOptions,
   toNetworkRecords,
@@ -63,6 +64,7 @@ import {
   type NetworkRequestRecord,
   type PlatformDriver,
   type PlatformSession,
+  TimeoutError,
   type WebEvaluator,
   type WebViewSelector
 } from '@astur-mobile/core';
@@ -882,6 +884,14 @@ class IosSession implements PlatformSession {
     this.nativeAgent = nativeAgent?.client;
     this.nativeAgentBridge = nativeAgent?.bridge;
     this.nativeAgentProcess = nativeAgent?.process;
+
+    // When the XCUITest runner stops (a crash, or xcodebuild ending), nothing
+    // will answer again. Tell the bridge, so commands fail at once instead of
+    // each waiting out its timeout.
+    const bridge = this.nativeAgentBridge;
+    this.nativeAgentProcess?.once('exit', (code, signal) => {
+      bridge?.agentExited(`xcodebuild ended with ${formatExitStatus(code, signal)}`);
+    });
   }
 
   async close(): Promise<void> {
@@ -1249,12 +1259,24 @@ class IosSession implements PlatformSession {
     selector: ElementSelector,
     options: ElementWaitOptions = {}
   ): Promise<MobileElementSnapshot> {
+    const waitOptions = this.withDefaultElementWait(options);
     const command = await this.tryNativeCommand('element.wait', {
       selector,
-      options: this.withDefaultElementWait(options)
+      options: waitOptions
     });
     if (command.ok && command.result) {
       return command.result;
+    }
+
+    // The agent answered: it waited the full timeout and found nothing. That
+    // is a timeout, not a missing agent.
+    if (command.ok) {
+      const state = waitOptions.state ?? 'attached';
+      throw new TimeoutError(`Timed out waiting for ${formatSelector(selector)} to be ${state}`, {
+        selector,
+        state,
+        timeout: waitOptions.timeout
+      });
     }
 
     throw xctestRequired('waiting for iOS native UI elements');
@@ -1747,7 +1769,8 @@ class IosSession implements PlatformSession {
           `iOS native agent is unavailable while running ${method}.`,
           {
             method
-          }
+          },
+          { retryable: false }
         );
       }
 
@@ -1763,7 +1786,8 @@ class IosSession implements PlatformSession {
             endpoint: this.nativeAgent.endpoint,
             method,
             capabilities: this.nativeAgent.info.capabilities
-          }
+          },
+          { retryable: false }
         );
       }
 
@@ -1781,7 +1805,8 @@ class IosSession implements PlatformSession {
             endpoint: this.nativeAgent.endpoint,
             method,
             capabilities: this.nativeAgent.info.capabilities
-          }
+          },
+          { retryable: false }
         );
       }
 
@@ -1795,6 +1820,12 @@ class IosSession implements PlatformSession {
         result
       };
     } catch (error) {
+      // The runner is gone. Say so as it is: wrapping it as a failed command,
+      // or falling back, would hide why every later step fails too.
+      if (error instanceof AsturError && IOS_AGENT_GONE_CODES.has(error.code)) {
+        throw error;
+      }
+
       if (isAgentCommandUnsupported(error)) {
         this.unsupportedAgentMethods.add(method);
         if (allowsLegacyFallback(this.capabilities, 'unsupported')) {
@@ -1808,7 +1839,8 @@ class IosSession implements PlatformSession {
             endpoint: this.nativeAgent.endpoint,
             method,
             cause: error
-          }
+          },
+          { retryable: false }
         );
       }
 
@@ -2637,10 +2669,19 @@ function normalizeAppleDeviceOsVersion(version: string | undefined): string | un
   return version?.split('(')[0]?.trim() || undefined;
 }
 
+/** The bridge's answers when the XCUITest runner has stopped taking commands, or the session closed it. */
+const IOS_AGENT_GONE_CODES: ReadonlySet<string> = new Set([
+  'IOS_XCTEST_AGENT_EXITED',
+  'IOS_XCTEST_AGENT_UNRESPONSIVE',
+  'AGENT_DISCONNECTED'
+]);
+
 function xctestRequired(action: string): AsturError {
   return new AsturError(
     'XCTEST_AGENT_REQUIRED',
-    `Astur cannot complete ${action} without the iOS XCUITest agent. This is an iOS platform requirement, not an Appium requirement.`
+    `Astur cannot complete ${action} without the iOS XCUITest agent. This is an iOS platform requirement, not an Appium requirement.`,
+    undefined,
+    { retryable: false }
   );
 }
 

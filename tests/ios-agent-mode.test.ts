@@ -135,7 +135,8 @@ describe('iOS native-agent mode', () => {
     }));
 
     await expect(session.getTree()).rejects.toMatchObject({
-      code: 'XCTEST_AGENT_REQUIRED'
+      code: 'XCTEST_AGENT_REQUIRED',
+      retryable: false
     } satisfies Partial<AsturError>);
   });
 
@@ -159,7 +160,8 @@ describe('iOS native-agent mode', () => {
 
     expect(server.requests).toHaveLength(0);
     await expect(session.getTree()).rejects.toMatchObject({
-      code: 'XCTEST_AGENT_REQUIRED'
+      code: 'XCTEST_AGENT_REQUIRED',
+      retryable: false
     } satisfies Partial<AsturError>);
   });
 
@@ -363,7 +365,8 @@ describe('iOS native-agent mode', () => {
     }));
 
     await expect(session.getTree()).rejects.toMatchObject({
-      code: 'IOS_XCTEST_AGENT_COMMAND_UNSUPPORTED'
+      code: 'IOS_XCTEST_AGENT_COMMAND_UNSUPPORTED',
+      retryable: false
     } satisfies Partial<AsturError>);
 
     expect(server.requests.filter((request) => request.method === 'tree.get')).toHaveLength(0);
@@ -405,11 +408,13 @@ describe('iOS native-agent mode', () => {
     }));
 
     await expect(session.getTree()).rejects.toMatchObject({
-      code: 'XCTEST_AGENT_REQUIRED'
+      code: 'XCTEST_AGENT_REQUIRED',
+      retryable: false
     } satisfies Partial<AsturError>);
 
     await expect(session.getTree()).rejects.toMatchObject({
-      code: 'XCTEST_AGENT_REQUIRED'
+      code: 'XCTEST_AGENT_REQUIRED',
+      retryable: false
     } satisfies Partial<AsturError>);
 
     expect(server.requests.filter((request) => request.method === 'tree.get')).toHaveLength(1);
@@ -451,11 +456,13 @@ describe('iOS native-agent mode', () => {
     }));
 
     await expect(session.getTree()).rejects.toMatchObject({
-      code: 'XCTEST_AGENT_REQUIRED'
+      code: 'XCTEST_AGENT_REQUIRED',
+      retryable: false
     } satisfies Partial<AsturError>);
 
     await expect(session.getTree()).rejects.toMatchObject({
-      code: 'XCTEST_AGENT_REQUIRED'
+      code: 'XCTEST_AGENT_REQUIRED',
+      retryable: false
     } satisfies Partial<AsturError>);
 
     expect(server.requests.filter((request) => request.method === 'tree.get')).toHaveLength(2);
@@ -549,6 +556,27 @@ describe('iOS native-agent mode', () => {
     await session.pressKey('7');
 
     expect(server.requests.find((r) => r.method === 'keyboard.type')?.params).toMatchObject({ text: '7' });
+  });
+
+  it('reports a timeout, not a missing agent, when the agent waited and found nothing', async () => {
+    const server = await createAgentServer((request) => ({
+      body: ok(request.id, request.method === 'agent.ping'
+        ? { ...IOS_AGENT_INFO, capabilities: ['agent.ping', 'element.wait'] }
+        : null)
+    }));
+    servers.push(server);
+
+    const session = await createDriver().createSession(normalizeCapabilities({
+      platform: 'ios',
+      device: { id: IOS_DEVICE.id },
+      agent: { mode: 'required', endpoint: server.endpoint, launchTimeout: 500, commandTimeout: 500 }
+    }));
+
+    const error = await session.waitForElement!(by.id('missing'), { state: 'visible', timeout: 100 })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toMatchObject({ code: 'TIMEOUT' });
+    expect((error as Error).message).toContain('missing');
   });
 
 });
