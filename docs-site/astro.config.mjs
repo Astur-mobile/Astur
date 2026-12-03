@@ -15,6 +15,9 @@ const socialImage = new URL(`${base.replace(/\/?$/, '/')}brand/social.png`, site
 export default defineConfig({
   site,
   base,
+  // Starlight forced this until 0.43. Our CSS was written against the low
+  // specificity of :where() selectors, so it is kept.
+  scopedStyleStrategy: 'where',
   integrations: [
     starlight({
       title: {
