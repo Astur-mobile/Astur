@@ -27,14 +27,14 @@
     "sync:sponsors": "node ./scripts/sync-sponsors.mjs"
   },
   "devDependencies": {
-    "@playwright/test": "^1.64.0",
+    "@playwright/test": "^1.65.2",
     "@types/node": "^26.1.1",
-    "@vitest/coverage-v8": "^4.1.10",
+    "@vitest/coverage-v8": "^4.1.12",
     "astur-mobile": "0.7.1-beta",
     "create-astur": "0.7.1-beta",
     "typescript": "^6.0.3",
     "vite": "^8.0.13",
-    "vitest": "^4.1.10"
+    "vitest": "^4.1.12"
   },
   "overrides": {
     "vite": "^8.0.13"
