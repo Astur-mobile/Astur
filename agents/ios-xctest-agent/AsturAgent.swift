@@ -141,9 +141,12 @@ private struct AsturElementSnapshot {
 
 final class AsturAgent {
     private let app: XCUIApplication
+    /// Fingerprint of the agent sources, set by the host when it builds the agent.
+    private let build: String
 
-    init(bundleIdentifier: String) {
+    init(bundleIdentifier: String, build: String = "dev") {
         self.app = XCUIApplication(bundleIdentifier: bundleIdentifier)
+        self.build = build
         AsturAgent.disableQuiescenceWaitingOnce()
     }
 
@@ -461,7 +464,7 @@ final class AsturAgent {
         [
             "id": "astur-ios-xctest",
             "platform": "ios",
-            "version": "0.1.0-alpha.0",
+            "version": build,
             "protocolVersion": 1,
             "capabilities": supportedCapabilities
         ]

@@ -817,6 +817,7 @@ export const NATIVE_AGENT_PROTOCOL_VERSION = 1;
 export interface NativeAgentInfo {
   id: string;
   platform: PlatformName;
+  /** The agent's build: a fingerprint of the sources it was compiled from. */
   version: string;
   protocolVersion: number;
   capabilities: string[];

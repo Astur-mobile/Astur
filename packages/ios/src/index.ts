@@ -660,6 +660,12 @@ export class IosDriver implements PlatformDriver {
       const endpoint = bridge.agentEndpoint;
       let agentProcess: ChildProcess | undefined;
       const output = createBoundedOutputCapture();
+      const agentSettings = bundledAgentBuildSettings({
+        projectPath: config.projectPath,
+        bundleId,
+        bridgeUrl: endpoint,
+        bridgeToken: bridge.token
+      });
 
       try {
         agentProcess = spawnCommand(this.xcodebuildPath, [
@@ -674,23 +680,14 @@ export class IosDriver implements PlatformDriver {
           '-derivedDataPath',
           derivedDataPath,
           '-only-testing:AsturIOSAgentUITests/AsturAgentUITests/testAgentServer',
-          `ASTUR_AUT_BUNDLE_ID=${bundleId}`,
-          'ASTUR_AUT_LAUNCH=1',
-          `ASTUR_IOS_AGENT_BRIDGE_URL=${endpoint}`,
-          `ASTUR_IOS_AGENT_BRIDGE_TOKEN=${bridge.token}`
+          ...Object.entries(agentSettings).map(([key, value]) => `${key}=${value}`)
         ], {
           stdio: ['ignore', 'pipe', 'pipe'],
           // Own process group so teardown can group-signal xcodebuild together
           // with the XCUITest runner it spawns, instead of leaking a session
           // that keeps the simulator/device busy.
           detached: true,
-          env: {
-            ...process.env,
-            ASTUR_AUT_BUNDLE_ID: bundleId,
-            ASTUR_AUT_LAUNCH: '1',
-            ASTUR_IOS_AGENT_BRIDGE_URL: endpoint,
-            ASTUR_IOS_AGENT_BRIDGE_TOKEN: bridge.token
-          }
+          env: { ...process.env, ...agentSettings }
         });
         trackIosAgentProcess(agentProcess);
         output.attach(agentProcess);
@@ -2307,6 +2304,26 @@ export function iosAgentSourceStamp(projectPath: string): string {
   return hash.digest('hex').slice(0, 16);
 }
 
+/**
+ * What the bundled agent is told when it starts, both as build settings
+ * (they end up in its Info.plist) and as environment variables.
+ */
+function bundledAgentBuildSettings(options: {
+  projectPath: string;
+  bundleId: string;
+  bridgeUrl: string;
+  bridgeToken: string;
+}): Record<string, string> {
+  return {
+    ASTUR_AUT_BUNDLE_ID: options.bundleId,
+    ASTUR_AUT_LAUNCH: '1',
+    ASTUR_IOS_AGENT_BRIDGE_URL: options.bridgeUrl,
+    ASTUR_IOS_AGENT_BRIDGE_TOKEN: options.bridgeToken,
+    // The agent reports this as its build: the sources it was compiled from.
+    ASTUR_AGENT_BUILD: iosAgentSourceStamp(options.projectPath).slice(0, 12)
+  };
+}
+
 const IOS_AGENT_SOURCES = [
   'AsturAgent.swift',
   'AsturAgentBridgeClient.swift',
@@ -2873,5 +2890,6 @@ export function parseSimctlAppList(output: string, system: boolean): InstalledAp
 
 /** Internals exercised directly by the unit tests. Not part of the public API. */
 export const __testing = {
+  bundledAgentBuildSettings,
   terminateChildProcess
 };

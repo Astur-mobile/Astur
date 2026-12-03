@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { iosAgentSourceStamp } from '@astur-mobile/ios';
+import { __testing, iosAgentSourceStamp } from '@astur-mobile/ios';
 
 // npm resets every file in a package to the same timestamp, so an upgrade that
 // changes the agent sources must still land in a new DerivedData directory.
@@ -53,6 +53,18 @@ describe('iOS agent source stamp', () => {
     await write(source, '// changed\n');
 
     expect(iosAgentSourceStamp(project)).not.toBe(before);
+  });
+
+  it('is what the agent reports as its build', () => {
+    const settings = __testing.bundledAgentBuildSettings({
+      projectPath: project,
+      bundleId: 'com.example.app',
+      bridgeUrl: 'http://127.0.0.1:9000/',
+      bridgeToken: 'token'
+    });
+
+    expect(settings.ASTUR_AGENT_BUILD).toBe(iosAgentSourceStamp(project).slice(0, 12));
+    expect(settings.ASTUR_AUT_BUNDLE_ID).toBe('com.example.app');
   });
 
   it('stays the same for the same sources, whatever their timestamps', async () => {

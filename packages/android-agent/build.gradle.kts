@@ -20,7 +20,9 @@ android {
         minSdk = 23
         targetSdk = 35
         versionCode = 1
-        versionName = "0.1.0-alpha.0"
+        // The agent reports this as its build. `npm run build:android-agent`
+        // passes the fingerprint of the agent sources.
+        versionName = (findProperty("asturAgentBuild") as String?) ?: "dev"
         testInstrumentationRunner = "dev.astur.agent.AsturInstrumentationRunner"
     }
 

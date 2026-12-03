@@ -14,8 +14,17 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const projectDir = join(repoRoot, 'packages', 'android-agent');
 const gradlew = join(projectDir, process.platform === 'win32' ? 'gradlew.bat' : 'gradlew');
 
+const stamp = androidAgentSourceStamp(repoRoot);
+
 // Clean first: an incremental build can leave stale dex files in the APK.
-const build = spawnSync(gradlew, ['clean', 'assembleDebug', 'assembleAndroidTest', '--console=plain'], {
+// The agent reports the start of the stamp as its build (the APK's versionName).
+const build = spawnSync(gradlew, [
+  'clean',
+  'assembleDebug',
+  'assembleAndroidTest',
+  `-PasturAgentBuild=${stamp.slice(0, 12)}`,
+  '--console=plain'
+], {
   cwd: projectDir,
   stdio: 'inherit',
   shell: process.platform === 'win32'
@@ -33,6 +42,5 @@ copyFileSync(
   join(assetsDir, 'astur-android-agent-debug-androidTest.apk')
 );
 
-const stamp = androidAgentSourceStamp(repoRoot);
 writeFileSync(join(repoRoot, ANDROID_AGENT_STAMP_PATH), `${stamp}\n`);
 console.log(`Bundled agent APKs updated (sources ${stamp.slice(0, 12)}).`);

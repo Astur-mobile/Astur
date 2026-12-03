@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>ASTUR_AGENT_BUILD</key>
+	<string>$(ASTUR_AGENT_BUILD)</string>
 	<key>ASTUR_AUT_BUNDLE_ID</key>
 	<string>$(ASTUR_AUT_BUNDLE_ID)</string>
 	<key>ASTUR_AUT_LAUNCH</key>
