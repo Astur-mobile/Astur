@@ -1,6 +1,14 @@
+// AGP 9 compiles Kotlin itself (built-in Kotlin), so there is no Kotlin
+// plugin to apply. Its Kotlin Gradle plugin is pinned here instead; without
+// this AGP uses the older one it bundles.
+buildscript {
+    dependencies {
+        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.5.0")
+    }
+}
+
 plugins {
-    id("com.android.application") version "8.13.2"
-    id("org.jetbrains.kotlin.android") version "2.2.0"
+    id("com.android.application") version "9.5.3"
 }
 
 android {
@@ -18,7 +26,7 @@ android {
 
     sourceSets {
         getByName("androidTest") {
-            java.srcDir("../../agents/android-uiautomator")
+            kotlin.directories.add("../../agents/android-uiautomator")
         }
     }
 
@@ -33,7 +41,7 @@ kotlin {
 }
 
 dependencies {
-    androidTestImplementation("androidx.test:core:1.6.1")
-    androidTestImplementation("androidx.test:runner:1.6.2")
-    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
+    androidTestImplementation("androidx.test:core:1.7.0")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.4.1")
 }
