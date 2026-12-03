@@ -248,6 +248,8 @@ interface DevicectlDeviceJson {
   hardwareProperties?: {
     marketingName?: string;
     platform?: string;
+    /** "physical" for a real device. */
+    reality?: string;
     udid?: string;
   };
 }
@@ -429,12 +431,16 @@ export class IosDriver implements PlatformDriver {
       this.listSimulators().catch(() => [])
     ]);
 
-    return [...realDevices, ...simulators];
+    return [...withoutSimulators(realDevices, simulators), ...simulators];
   }
 
   private async listDevicesForSelector(selector: DeviceSelector): Promise<DeviceInfo[]> {
     if (selector.kind === 'real') {
-      return this.listConnectedDevices();
+      const [realDevices, simulators] = await Promise.all([
+        this.listConnectedDevices(),
+        this.listSimulators().catch(() => [])
+      ]);
+      return withoutSimulators(realDevices, simulators);
     }
 
     if (selector.kind === 'simulator') {
@@ -739,7 +745,9 @@ export class IosDriver implements PlatformDriver {
           xcodebuildOutput
         };
 
-        await terminateChildProcess(agentProcess);
+        // After SIGINT xcodebuild still writes the result bundle that holds
+        // the real failure. Killed sooner, the bundle cannot be opened.
+        await terminateChildProcess(agentProcess, { graceMs: IOS_AGENT_START_FAILURE_GRACE_MS });
         await bridge.close().catch(() => undefined);
 
         const unrecoverableRealDeviceFailure = device.kind === 'real' && (
@@ -812,9 +820,10 @@ export class IosDriver implements PlatformDriver {
         );
       }
 
+      const testLogs = join(derivedDataPath, 'Logs', 'Test');
       throw new AsturError(
         'IOS_XCTEST_AGENT_START_FAILED',
-        'Failed to build or start the iOS XCUITest native agent.',
+        `Failed to build or start the iOS XCUITest native agent. The xcodebuild test results are in ${testLogs}.`,
         {
           device,
           endpoint: lastFailure?.endpoint,
@@ -823,6 +832,7 @@ export class IosDriver implements PlatformDriver {
           scheme: config.scheme,
           launchTimeout,
           attempts,
+          testLogs,
           xcodebuildOutput: lastFailure?.xcodebuildOutput,
           cause: lastFailure?.error
         }
@@ -2442,13 +2452,16 @@ function waitForChildExit(
   });
 }
 
-async function terminateChildProcess(child: ChildProcess | undefined): Promise<void> {
+async function terminateChildProcess(
+  child: ChildProcess | undefined,
+  options: { graceMs?: number } = {}
+): Promise<void> {
   if (!child) {
     return;
   }
 
   signalChildProcess(child, 'SIGINT');
-  const gracefulExit = await waitForChildExit(child, 2_000).catch(() => ({ code: null, signal: null }));
+  const gracefulExit = await waitForChildExit(child, options.graceMs ?? 2_000).catch(() => ({ code: null, signal: null }));
   if (gracefulExit.code !== null || gracefulExit.signal !== null) {
     return;
   }
@@ -2606,6 +2619,9 @@ export function parseDevicectlDevices(output: string | DevicectlDevicesJson): De
   return (parsed.result?.devices ?? [])
     .filter((device) => device.hardwareProperties?.platform === 'iOS')
     .filter((device) => typeof device.hardwareProperties?.udid === 'string')
+    // Newer Xcode lists simulators here too. Older Xcode leaves reality out
+    // for real devices, so only an explicit other value rules one out.
+    .filter((device) => (device.hardwareProperties?.reality ?? 'physical') === 'physical')
     .map((device) => ({
       id: device.hardwareProperties!.udid!,
       name: device.deviceProperties?.name ?? device.hardwareProperties?.marketingName ?? 'iOS Device',
@@ -2616,6 +2632,16 @@ export function parseDevicectlDevices(output: string | DevicectlDevicesJson): De
       model: device.hardwareProperties?.marketingName,
       raw: device
     }));
+}
+
+/**
+ * Drops "real" devices that simctl knows as simulators. devicectl in newer
+ * Xcode lists booted simulators too, and listed first they won device
+ * selection, so a simulator was driven as a real device over the network.
+ */
+function withoutSimulators(realDevices: DeviceInfo[], simulators: DeviceInfo[]): DeviceInfo[] {
+  const simulatorIds = new Set(simulators.map((device) => device.id));
+  return realDevices.filter((device) => !simulatorIds.has(device.id));
 }
 
 function normalizeDevicectlDeviceState(device: DevicectlDeviceJson): DeviceInfo['state'] {
@@ -2678,6 +2704,9 @@ function runtimeToVersion(runtime: string): string | undefined {
 function normalizeAppleDeviceOsVersion(version: string | undefined): string | undefined {
   return version?.split('(')[0]?.trim() || undefined;
 }
+
+/** How long a failed agent start gives xcodebuild to stop on its own and write its results. */
+const IOS_AGENT_START_FAILURE_GRACE_MS = 15_000;
 
 /** The bridge's answers when the XCUITest runner has stopped taking commands, or the session closed it. */
 const IOS_AGENT_GONE_CODES: ReadonlySet<string> = new Set([
@@ -2841,3 +2870,8 @@ export function parseSimctlAppList(output: string, system: boolean): InstalledAp
 
   return apps.sort((a, b) => a.identifier.localeCompare(b.identifier));
 }
+
+/** Internals exercised directly by the unit tests. Not part of the public API. */
+export const __testing = {
+  terminateChildProcess
+};

@@ -143,7 +143,7 @@ Comportamiento en la beta actual:
 - permite instalar un APK subido, un `.app` de simulador o un `.ipa` de dispositivo real, lanzar una app ya instalada por identificador de paquete o bundle, conceder y revocar permisos, y borrar datos o caché de la app donde la plataforma lo permita
 - exporta código de test en TypeScript o JavaScript usando la API de `@astur-mobile/test`
 
-El espejo del dispositivo puede aparecer un instante antes de que se llene el árbol de interfaz. Las capturas en dispositivos reales, la inspección del árbol y las acciones nativas requieren un agente de iOS de Astur en buen estado y enlazado al bundle id de la app. Un `npx astur-mobile codegen --ios` a secas usa `com.astur.demo` como bundle id por defecto; pasa `--app-id` (o define `ASTUR_IOS_BUNDLE_ID`) para tu propia app. Pasa siempre un `.app` de simulador o un `.ipa` de dispositivo real con `--app` en la primera ejecución para que Astur pueda instalarlo: si solo indicas `--app-id` y la app no está instalada, Astur devuelve `IOS_APP_NOT_INSTALLED`. Para dispositivos reales, define `ASTUR_IOS_DEVELOPMENT_TEAM` para que Xcode pueda firmar el runner de XCUITest incluido, y asegúrate de que el llavero de firma de macOS esté desbloqueado. Cuando no se puede leer el árbol, el Inspector muestra el error de la plataforma en la zona de estado de la cabecera en lugar de dibujar un árbol vacío en silencio.
+El espejo del dispositivo puede aparecer un instante antes de que se llene el árbol de interfaz. Las capturas en dispositivos reales, la inspección del árbol y las acciones nativas requieren un agente de iOS de Astur en buen estado y enlazado al bundle id de la app. Un `npx astur-mobile codegen --ios` a secas usa `com.astur.demo` como bundle id por defecto; pasa `--app-id` (o define `ASTUR_IOS_BUNDLE_ID`) para tu propia app. Con `--app` y sin `--app-id`, Astur lee el bundle id del propio `.app` o `.ipa`. Pasa siempre un `.app` de simulador o un `.ipa` de dispositivo real con `--app` en la primera ejecución para que Astur pueda instalarlo: si solo indicas `--app-id` y la app no está instalada, Astur devuelve `IOS_APP_NOT_INSTALLED`. Para dispositivos reales, define `ASTUR_IOS_DEVELOPMENT_TEAM` para que Xcode pueda firmar el runner de XCUITest incluido, y asegúrate de que el llavero de firma de macOS esté desbloqueado. Cuando no se puede leer el árbol, el Inspector muestra el error de la plataforma en la zona de estado de la cabecera en lugar de dibujar un árbol vacío en silencio.
 
 Opciones:
 
@@ -152,6 +152,7 @@ Opciones:
 - `--device <id>`
 - `--app <ruta>`
 - `--app-id <paquete-o-bundle-id>`
+- `--launch-timeout <ms>`: cuánto esperar a que arranque el agente del dispositivo. La primera ejecución en iOS compila el agente XCUITest, lo que en un equipo lento puede tardar más que los 60 segundos por defecto.
 - `--ui` (por defecto)
 - `--no-ui`
 - `--no-launch`

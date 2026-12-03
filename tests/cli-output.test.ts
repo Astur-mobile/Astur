@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { __testing, main } from '@astur-mobile/cli';
 import type { DeviceInfo } from '@astur-mobile/protocol';
 
@@ -246,6 +246,69 @@ describe('CLI platform-aware output', () => {
 
     expect(config.app).toEqual({ bundleId: 'com.astur.demo', path: undefined });
     expect(config.automation).toBeUndefined();
+  });
+
+  describe('iOS inspector session config (#36)', () => {
+    const simulator: DeviceInfo = { id: 'sim-1', name: 'iPhone 17', platform: 'ios', kind: 'simulator', state: 'booted' };
+    const args = { help: false, json: false, ui: true, launch: true, platform: 'ios' as const, deviceId: 'sim-1' };
+
+    beforeEach(() => {
+      for (const name of ['ASTUR_CODEGEN_APP_ID', 'ASTUR_IOS_BUNDLE_ID', 'ASTUR_AUT_BUNDLE_ID']) {
+        vi.stubEnv(name, undefined);
+      }
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it('pins the device kind, so a simulator is never driven as a real device', () => {
+      const config = __testing.buildCodegenConfig(simulator, args);
+
+      expect(config.device).toEqual({ id: 'sim-1', kind: 'simulator' });
+    });
+
+    it('reads the bundle id from the app passed with --app instead of using the demo app', () => {
+      const config = __testing.buildCodegenConfig(simulator, { ...args, appPath: '/builds/PlanGrid.app' });
+
+      expect(config.app).toEqual({ path: '/builds/PlanGrid.app', bundleId: undefined });
+    });
+
+    it('prefers the app passed with --app over a bundle id left in the environment', () => {
+      vi.stubEnv('ASTUR_IOS_BUNDLE_ID', 'com.astur.demo');
+
+      const config = __testing.buildCodegenConfig(simulator, { ...args, appPath: '/builds/PlanGrid.app' });
+
+      expect(config.app).toEqual({ path: '/builds/PlanGrid.app', bundleId: undefined });
+    });
+
+    it('keeps an explicit --app-id next to --app', () => {
+      const config = __testing.buildCodegenConfig(simulator, { ...args, appPath: '/builds/PlanGrid.app', appId: 'com.loupe.PlanGrid' });
+
+      expect(config.app).toEqual({ path: '/builds/PlanGrid.app', bundleId: 'com.loupe.PlanGrid' });
+    });
+
+    it('raises the agent start timeout with --launch-timeout', () => {
+      const parsed = __testing.parseCodegenArgs(['--simulator', '--launch-timeout', '180000']);
+      const config = __testing.buildCodegenConfig(simulator, parsed);
+
+      expect(parsed.launchTimeout).toBe(180_000);
+      expect(config.agent?.launchTimeout).toBe(180_000);
+    });
+
+    it.each(['0', '-5', 'soon', '1.5'])('rejects --launch-timeout %s', (value) => {
+      expect(() => __testing.parseCodegenArgs(['--launch-timeout', value])).toThrow(/--launch-timeout takes a whole number of milliseconds/);
+    });
+  });
+
+  it('passes --launch-timeout to an Android session too', () => {
+    const config = __testing.buildCodegenConfig(
+      { id: 'emulator-5554', name: 'Pixel 7', platform: 'android', kind: 'emulator', state: 'online' },
+      { help: false, json: false, ui: true, launch: true, platform: 'android', deviceId: 'emulator-5554', launchTimeout: 90_000 }
+    );
+
+    expect(config.agent).toEqual({ launchTimeout: 90_000 });
+    expect(config.device).toEqual({ id: 'emulator-5554' });
   });
 
   it('describes iOS real-device codegen preparation before the Inspector is ready', () => {
