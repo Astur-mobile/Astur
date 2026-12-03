@@ -510,7 +510,7 @@ let mirrorMode = 'inspect';
 let steps = [];
 let codeLang = 'typescript';
 let activeTab = 'code';
-let currentDevice = ${JSON.stringify(toBootstrapDevice(device))};
+let currentDevice = ${scriptJson(toBootstrapDevice(device))};
 let devices = [currentDevice];
 let busyCount = 0;
 let busyWatchdog = null;
@@ -2260,6 +2260,19 @@ connectWs();
 </script>
 </body>
 </html>`;
+}
+
+/**
+ * JSON for a value written inside a <script>. JSON.stringify leaves "<" alone,
+ * so a string holding "</script>" would end the script early, and U+2028 and
+ * U+2029 end a line in older JavaScript parsers. All three are written as
+ * escapes, which JSON.parse and the browser read back as the same characters.
+ */
+function scriptJson(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
 }
 
 function escHtml(s: string): string {
