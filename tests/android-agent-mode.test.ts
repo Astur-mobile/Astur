@@ -280,7 +280,8 @@ describe('Android native-agent mode', () => {
     }));
 
     await expect(session.tap({ x: 10, y: 20 })).rejects.toMatchObject({
-      code: 'ANDROID_AGENT_COMMAND_UNSUPPORTED'
+      code: 'ANDROID_AGENT_COMMAND_UNSUPPORTED',
+      retryable: false
     } satisfies Partial<AsturError>);
 
     expect(server.requests.filter((request) => request.method === 'gesture.tap')).toHaveLength(0);
@@ -340,13 +341,15 @@ describe('Android native-agent mode', () => {
         };
       }
 
+      // Nothing reached the screen, so repeating the gesture through adb is safe.
       return {
         body: {
           id: request.id,
           ok: false,
+          executed: false,
           error: {
-            code: 'ELEMENT_NOT_FOUND',
-            message: `${request.method} failed to resolve target`
+            code: 'GESTURE_TAP_FAILED',
+            message: `${request.method} could not inject the tap`
           }
         }
       };
@@ -666,7 +669,8 @@ describe('Android native-agent mode', () => {
       }));
 
       await expect(session.tapElement!(by.text('Save'))).rejects.toMatchObject({
-        code: 'ANDROID_AGENT_OUTCOME_UNKNOWN'
+        code: 'ANDROID_AGENT_OUTCOME_UNKNOWN',
+        retryable: false
       } satisfies Partial<AsturError>);
       expect(server.requests.filter((request) => request.method === 'element.tap')).toHaveLength(1);
       expect(server.requests.filter((request) => request.method === 'gesture.tap')).toHaveLength(0);
@@ -692,7 +696,8 @@ describe('Android native-agent mode', () => {
       }));
 
       await expect(session.tap({ x: 10, y: 20 })).rejects.toMatchObject({
-        code: 'ANDROID_AGENT_OUTCOME_UNKNOWN'
+        code: 'ANDROID_AGENT_OUTCOME_UNKNOWN',
+        retryable: false
       } satisfies Partial<AsturError>);
       expect(shellInput(adb.calls())).toEqual([]);
     });
@@ -740,6 +745,7 @@ describe('Android native-agent mode', () => {
             body: {
               id: request.id,
               ok: false,
+              executed: false,
               error: { code: 'ELEMENT_NOT_CLICKABLE', message: 'UiObject2 refused the click' }
             }
           };
@@ -758,6 +764,37 @@ describe('Android native-agent mode', () => {
 
       expect(server.requests.filter((request) => request.method === 'gesture.tap')).toHaveLength(1);
       expect(shellInput(adb.calls())).toEqual([]);
+    });
+
+    it('marks a token refusal as one that waiting cannot fix', async () => {
+      const server = await createAgentServer((request) => {
+        if (request.method === 'agent.ping') {
+          return { body: ok(request.id, ACTION_AGENT_INFO) };
+        }
+        if (request.method === 'element.tap') {
+          return {
+            body: {
+              id: request.id,
+              ok: false,
+              executed: false,
+              error: { code: 'UNAUTHORIZED', message: 'Missing or invalid agent token.' }
+            }
+          };
+        }
+        return { body: ok(request.id, SAVE_BUTTON) };
+      });
+      servers.push(server);
+
+      const session = await createDriver(adb.path).createSession(normalizeCapabilities({
+        platform: 'android',
+        device: { id: ANDROID_DEVICE.id },
+        agent: { mode: 'auto', endpoint: server.endpoint, launchTimeout: 500, commandTimeout: 500 }
+      }));
+
+      await expect(session.tapElement!(by.text('Save'))).rejects.toMatchObject({
+        code: 'ANDROID_AGENT_COMMAND_REJECTED',
+        retryable: false
+      } satisfies Partial<AsturError>);
     });
 
     it('refuses to fall back when the agent rejected the tap before running it', async () => {
@@ -786,7 +823,9 @@ describe('Android native-agent mode', () => {
       }));
 
       await expect(session.tapElement!(by.text('Save'))).rejects.toMatchObject({
-        code: 'ANDROID_AGENT_COMMAND_REJECTED'
+        code: 'ANDROID_AGENT_COMMAND_REJECTED',
+        // Only the time budget ran out; a later attempt gets a fresh one.
+        retryable: true
       } satisfies Partial<AsturError>);
       expect(server.requests.filter((request) => request.method === 'gesture.tap')).toHaveLength(0);
       expect(shellInput(adb.calls())).toEqual([]);
@@ -794,6 +833,184 @@ describe('Android native-agent mode', () => {
       // The agent is still trusted: the next command goes to it, not to adb.
       await session.tap({ x: 1, y: 2 });
       expect(server.requests.filter((request) => request.method === 'gesture.tap')).toHaveLength(1);
+    });
+  });
+
+  describe('when the agent reports that an action failed', () => {
+    const ACTION_AGENT_INFO: NativeAgentInfo = {
+      ...ANDROID_AGENT_INFO,
+      capabilities: [
+        'agent.ping', 'tree.get', 'gesture.tap', 'element.tap', 'element.fill',
+        'element.find', 'element.wait', 'keyboard.state'
+      ]
+    };
+    const FIELD: MobileElementSnapshot = {
+      type: 'android.widget.EditText',
+      id: 'email',
+      enabled: true,
+      visible: true,
+      bounds: { x: 0, y: 300, width: 400, height: 60 },
+      children: []
+    };
+    const adbInput = (calls: string[]) => calls.filter((call) => / shell input /.test(` ${call} `));
+    const count = (server: AgentServer, method: string) =>
+      server.requests.filter((request) => request.method === method).length;
+    const failure = (id: string, code: string, executed?: boolean) => ({
+      body: { id, ok: false, ...(executed === undefined ? {} : { executed }), error: { code, message: `${code} from the agent` } }
+    });
+    let adb: FakeAdb;
+
+    beforeEach(() => {
+      adb = createFakeAdb();
+    });
+
+    afterEach(() => {
+      adb.dispose();
+    });
+
+    async function openSession(
+      responder: (request: AgentRequest) => AgentResponse | Promise<AgentResponse>,
+      agent: { mode?: 'required' | 'auto'; legacyFallback?: 'never' | 'on-agent-failure' } = {}
+    ) {
+      const server = await createAgentServer((request) =>
+        request.method === 'agent.ping' ? { body: ok(request.id, ACTION_AGENT_INFO) } : responder(request));
+      servers.push(server);
+      const session = await createDriver(adb.path).createSession(normalizeCapabilities({
+        platform: 'android',
+        device: { id: ANDROID_DEVICE.id },
+        agent: { mode: 'required', endpoint: server.endpoint, launchTimeout: 1_000, commandTimeout: 5_000, ...agent }
+      }));
+      return { server, session };
+    }
+
+    it('reports a missing element after the agent has waited for it, without waiting again', async () => {
+      const { server, session } = await openSession(async (request) => {
+        const timeout = (request.params as { options?: { timeout?: number } } | undefined)?.options?.timeout ?? 0;
+        await delay(timeout);
+        return request.method === 'element.tap'
+          ? failure(request.id, 'ELEMENT_NOT_FOUND', false)
+          : { body: ok(request.id, null) };
+      });
+
+      const startedAt = Date.now();
+      const error = await session.tapElement!(by.text('Missing'), { timeout: 400 }).catch((caught: unknown) => caught);
+      const elapsed = Date.now() - startedAt;
+
+      expect(error).toMatchObject({
+        code: 'ANDROID_AGENT_COMMAND_FAILED',
+        details: { cause: { code: 'ELEMENT_NOT_FOUND' } }
+      });
+      expect((error as Error).message).toContain('ELEMENT_NOT_FOUND');
+      expect(server.requests.map((request) => request.method)).toEqual(['agent.ping', 'element.tap']);
+      expect(elapsed).toBeLessThan(700);
+    });
+
+    it('does not tap a disabled element by its coordinates', async () => {
+      const { server, session } = await openSession((request) =>
+        request.method === 'element.tap' ? failure(request.id, 'ELEMENT_DISABLED', false) : { body: ok(request.id, FIELD) });
+
+      await expect(session.tapElement!(by.id('email'))).rejects.toMatchObject({
+        details: { cause: { code: 'ELEMENT_DISABLED' } }
+      });
+      expect(count(server, 'gesture.tap')).toBe(0);
+      expect(adbInput(adb.calls())).toEqual([]);
+    });
+
+    it('taps by coordinates when the agent failed before sending any input', async () => {
+      const { server, session } = await openSession((request) => {
+        if (request.method === 'element.tap') {
+          return failure(request.id, 'INTERNAL_ERROR', false);
+        }
+        return { body: ok(request.id, request.method === 'keyboard.state' ? { visible: false } : FIELD) };
+      });
+
+      await session.tapElement!(by.id('email'));
+
+      expect(count(server, 'gesture.tap')).toBe(1);
+      expect(adbInput(adb.calls())).toEqual([]);
+    });
+
+    it.each([
+      ['may have sent input', true],
+      ['does not say whether it sent input', undefined]
+    ])('does not tap again when the agent %s', async (_label, executed) => {
+      const { server, session } = await openSession((request) =>
+        request.method === 'element.tap' ? failure(request.id, 'ELEMENT_TAP_FAILED', executed) : { body: ok(request.id, FIELD) });
+
+      await expect(session.tapElement!(by.id('email'))).rejects.toMatchObject({ code: 'ANDROID_AGENT_COMMAND_FAILED', retryable: false });
+      expect(count(server, 'gesture.tap')).toBe(0);
+      expect(adbInput(adb.calls())).toEqual([]);
+    });
+
+    it('does not type a value again after the agent may have typed it, even when fallback is allowed', async () => {
+      const { server, session } = await openSession(
+        (request) => {
+          if (request.method === 'element.fill') {
+            return failure(request.id, 'INTERNAL_ERROR', true);
+          }
+          return { body: ok(request.id, request.method === 'keyboard.state' ? { visible: true } : FIELD) };
+        },
+        { mode: 'auto', legacyFallback: 'on-agent-failure' }
+      );
+
+      await expect(session.fillElement!(by.id('email'), 'a@b.c')).rejects.toMatchObject({ code: 'ANDROID_AGENT_COMMAND_FAILED' });
+      expect(count(server, 'gesture.tap')).toBe(0);
+      expect(adbInput(adb.calls())).toEqual([]);
+    });
+
+    it('keeps a failed fill off adb when legacy fallback is never', async () => {
+      const { session } = await openSession((request) => {
+        if (request.method === 'element.fill') {
+          return failure(request.id, 'INTERNAL_ERROR', false);
+        }
+        return { body: ok(request.id, request.method === 'keyboard.state' ? { visible: true } : FIELD) };
+      });
+
+      await expect(session.fillElement!(by.id('email'), 'a@b.c')).rejects.toMatchObject({ code: 'ANDROID_AGENT_COMMAND_FAILED' });
+      expect(adbInput(adb.calls())).toEqual([]);
+    });
+
+    it('types through adb when the agent sent no input and the policy allows it', async () => {
+      const { session } = await openSession(
+        (request) => {
+          if (request.method === 'element.fill') {
+            return failure(request.id, 'INTERNAL_ERROR', false);
+          }
+          return { body: ok(request.id, request.method === 'keyboard.state' ? { visible: true } : FIELD) };
+        },
+        { mode: 'auto', legacyFallback: 'on-agent-failure' }
+      );
+
+      await session.fillElement!(by.id('email'), 'a@b.c');
+      expect(adbInput(adb.calls()).filter((call) => call.includes('input text'))).toHaveLength(1);
+    });
+
+    it('does not repeat a coordinate tap through adb after the agent may have delivered it', async () => {
+      const { server, session } = await openSession(
+        (request) => (request.method === 'gesture.tap' ? failure(request.id, 'GESTURE_TAP_FAILED', true) : { body: ok(request.id, null) }),
+        { mode: 'auto', legacyFallback: 'on-agent-failure' }
+      );
+
+      await expect(session.tap({ x: 10, y: 20 })).rejects.toMatchObject({ code: 'ANDROID_AGENT_COMMAND_FAILED' });
+      expect(count(server, 'gesture.tap')).toBe(1);
+      expect(adbInput(adb.calls())).toEqual([]);
+    });
+
+    it('reports a timeout when the agent waited and found nothing, without polling again', async () => {
+      const { server, session } = await openSession(async (request) => {
+        if (request.method === 'element.wait') {
+          await delay(300);
+        }
+        return { body: ok(request.id, null) };
+      });
+
+      const startedAt = Date.now();
+      await expect(session.waitForElement!(by.text('Missing'), { state: 'visible', timeout: 300 })).rejects.toMatchObject({
+        code: 'TIMEOUT'
+      });
+      expect(Date.now() - startedAt).toBeLessThan(550);
+      expect(count(server, 'element.find')).toBe(0);
+      expect(count(server, 'tree.get')).toBe(0);
     });
   });
 
