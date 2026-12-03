@@ -41,8 +41,9 @@ let gestureReleaseTimer = null;
 let nextGestureAllowedAt = 0;
 
 // ── DOM refs ───────────────────────────────────────────────────────────────
+/** @typedef {HTMLButtonElement & { _copyResetTimer?: ReturnType<typeof setTimeout> }} CopyButton */
 const $ = id => document.getElementById(id);
-const logo = $('logo');
+const logo = /** @type {HTMLImageElement} */ ($('logo'));
 const liveBadge = $('live-badge');
 const deviceSwitcher = $('device-switcher');
 const deviceControls = $('device-controls');
@@ -55,7 +56,7 @@ const deviceList = $('device-list');
 const deviceStatus = $('device-status');
 const recordBtn = $('record-btn');
 const exportBtn = $('export-btn');
-const mirrorImg = $('mirror-img');
+const mirrorImg = /** @type {HTMLImageElement} */ ($('mirror-img'));
 const mirrorStage = $('mirror-stage');
 const busyOverlay = $('busy-overlay');
 const busyLabel = $('busy-label');
@@ -66,43 +67,43 @@ const inspectorHint = $('inspector-hint');
 const inspectModeBtn = $('inspect-mode-btn');
 const interactModeBtn = $('interact-mode-btn');
 const dragModeBtn = $('drag-mode-btn');
-const elementTapBtn = $('element-tap-btn');
-const elementFillInput = $('element-fill-input');
-const elementFillBtn = $('element-fill-btn');
+const elementTapBtn = /** @type {HTMLButtonElement} */ ($('element-tap-btn'));
+const elementFillInput = /** @type {HTMLInputElement} */ ($('element-fill-input'));
+const elementFillBtn = /** @type {HTMLButtonElement} */ ($('element-fill-btn'));
 const bestLocatorCode = $('best-locator-code');
 const alternativesList = $('alternatives-list');
 const detailsBody = $('details-body');
 const treeList = $('tree-list');
-const treeSearch = $('tree-search');
+const treeSearch = /** @type {HTMLInputElement} */ ($('tree-search'));
 const treeBadge = $('tree-badge');
 const codeBlock = $('code-block');
-const codeScriptCopyBtn = $('code-script-copy-btn');
+const codeScriptCopyBtn = /** @type {CopyButton} */ ($('code-script-copy-btn'));
 const stepsBody = $('steps-body');
 const codeView = $('code-view');
 const stepsView = $('steps-view');
-const addTapBtn = $('add-tap-btn');
-const addFillBtn = $('add-fill-btn');
-const addExpectBtn = $('add-expect-btn');
+const addTapBtn = /** @type {HTMLButtonElement} */ ($('add-tap-btn'));
+const addFillBtn = /** @type {HTMLButtonElement} */ ($('add-fill-btn'));
+const addExpectBtn = /** @type {HTMLButtonElement} */ ($('add-expect-btn'));
 const clearBtn = $('clear-btn');
 const stepComposer = $('step-composer');
-const composerAssertion = $('composer-assertion');
-const composerValue = $('composer-value');
+const composerAssertion = /** @type {HTMLSelectElement} */ ($('composer-assertion'));
+const composerValue = /** @type {HTMLInputElement} */ ($('composer-value'));
 const composerCancelBtn = $('composer-cancel-btn');
 const composerAddBtn = $('composer-add-btn');
-const appIdentifierInput = $('app-identifier-input');
+const appIdentifierInput = /** @type {HTMLInputElement} */ ($('app-identifier-input'));
 const appUploadRow = $('app-upload-row');
-const appUploadInput = $('app-upload-input');
+const appUploadInput = /** @type {HTMLInputElement} */ ($('app-upload-input'));
 const appUploadHint = $('app-upload-hint');
 const appUploadSelection = $('app-upload-selection');
-const permissionInput = $('permission-input');
+const permissionInput = /** @type {HTMLInputElement} */ ($('permission-input'));
 const launchAppBtn = $('launch-app-btn');
 const installAppBtn = $('install-app-btn');
 const grantPermissionBtn = $('grant-permission-btn');
 const revokePermissionBtn = $('revoke-permission-btn');
 const clearDataBtn = $('clear-data-btn');
 const clearCacheBtn = $('clear-cache-btn');
-const terminateSessionBtn = $('terminate-session-btn');
-const releaseSessionBtn = $('release-session-btn');
+const terminateSessionBtn = /** @type {HTMLButtonElement} */ ($('terminate-session-btn'));
+const releaseSessionBtn = /** @type {HTMLButtonElement} */ ($('release-session-btn'));
 const treeRefreshBtn = $('tree-refresh-btn');
 const main = $('main');
 const leftColumnSplitter = $('left-column-splitter');
@@ -845,7 +846,7 @@ function renderBestLocator() {
 }
 
 function createCopyButton(getText, label) {
-  const button = document.createElement('button');
+  const button = /** @type {CopyButton} */ (document.createElement('button'));
   button.type = 'button';
   button.className = 'copy-btn';
   button.title = label;
@@ -1297,7 +1298,7 @@ window.addEventListener('resize', () => {
 });
 
 // ── Tabs ───────────────────────────────────────────────────────────────────
-document.querySelectorAll('#code-tabs .code-tab').forEach(tab => {
+/** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#code-tabs .code-tab')).forEach(tab => {
   tab.addEventListener('click', () => {
     document.querySelectorAll('#code-tabs .code-tab').forEach(t => t.classList.remove('active'));
     tab.classList.add('active');
@@ -1307,7 +1308,7 @@ document.querySelectorAll('#code-tabs .code-tab').forEach(tab => {
   });
 });
 
-document.querySelectorAll('#code-lang-tabs .code-tab').forEach(btn => {
+/** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#code-lang-tabs .code-tab')).forEach(btn => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('#code-lang-tabs .code-tab').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
@@ -1583,7 +1584,7 @@ deviceMenuBtn.addEventListener('click', event => {
 });
 
 deviceMenu.addEventListener('click', event => {
-  const button = event.target.closest('.device-action-btn');
+  const button = /** @type {HTMLElement | null} */ (/** @type {Element} */ (event.target).closest('.device-action-btn'));
   if (!button) return;
   const action = button.dataset.action;
   const label = button.dataset.label || 'Action';
@@ -1644,7 +1645,7 @@ appUploadInput.addEventListener('change', () => {
 });
 
 ['dragenter', 'dragover'].forEach((eventName) => {
-  appUploadRow.addEventListener(eventName, (event) => {
+  appUploadRow.addEventListener(eventName, (/** @type {DragEvent} */ event) => {
     event.preventDefault();
     event.stopPropagation();
     appUploadRow.classList.add('drag-active');
