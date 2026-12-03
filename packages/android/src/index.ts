@@ -331,7 +331,7 @@ export class AndroidDriver implements PlatformDriver {
     if (resolvedCapabilities.device.cloud) {
       throw new AsturError(
         'CLOUD_PROVIDER_NOT_IMPLEMENTED',
-        'BrowserStack execution is scaffolded by Astur init, but the cloud driver is not implemented in this alpha. Use a local Android emulator or real device for now.',
+        'Cloud devices (device.cloud) are not supported yet. Use a local Android emulator or a real device.',
         { cloud: resolvedCapabilities.device.cloud }
       );
     }

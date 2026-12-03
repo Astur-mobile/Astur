@@ -80,7 +80,7 @@ npx astur-mobile init --yes
 The wizard asks for:
 
 - Android, iOS, or both
-- emulator, simulator, real device, or BrowserStack placeholder config
+- emulator, simulator, or real device
 - local app path, app download URL, or already-installed package/bundle
 - default mobile element timeout
 - HTML/JUnit reports
@@ -94,8 +94,6 @@ Generated files:
 - `ASTUR_SETUP.md`
 
 Existing files are not overwritten.
-
-BrowserStack config is scaffolded for the expected environment variables, but cloud execution is not implemented in the current beta. Local emulator, simulator, and real-device paths are runnable today.
 
 ## `test`
 

@@ -84,7 +84,7 @@ npx astur-mobile init --yes
 El asistente pregunta por:
 
 - Android, iOS o ambos
-- emulador, simulador, dispositivo real o configuración de marcador para BrowserStack
+- emulador, simulador o dispositivo real
 - ruta local de la app, URL de descarga o paquete/bundle ya instalado
 - tiempo de espera por defecto para elementos móviles
 - informes HTML y JUnit
@@ -98,8 +98,6 @@ Archivos generados:
 - `ASTUR_SETUP.md`
 
 Los archivos existentes no se sobrescriben.
-
-La configuración de BrowserStack se genera con las variables de entorno esperadas, pero la ejecución en la nube no está implementada en la beta actual. Los caminos de emulador, simulador y dispositivo real en local sí se pueden ejecutar hoy.
 
 ## `test`
 

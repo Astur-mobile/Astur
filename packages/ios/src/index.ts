@@ -468,7 +468,7 @@ export class IosDriver implements PlatformDriver {
     if (capabilities.device.cloud) {
       throw new AsturError(
         'CLOUD_PROVIDER_NOT_IMPLEMENTED',
-        'BrowserStack execution is scaffolded by Astur init, but the cloud driver is not implemented in this alpha. Use a local iOS simulator or real device for now.',
+        'Cloud devices (device.cloud) are not supported yet. Use a local iOS simulator or a real device.',
         { cloud: capabilities.device.cloud }
       );
     }

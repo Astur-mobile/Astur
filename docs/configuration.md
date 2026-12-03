@@ -230,7 +230,7 @@ Use `npx astur-mobile devices` to see device IDs and names. Prefer `device.id` f
 | `wipeData` | Adds `-wipe-data` when Astur boots the emulator | Not used | Not used | Not used |
 | `bootTimeout` | Max time to wait for emulator boot completion | Not used | Not used | Not used |
 | `emulatorArgs` | Extra Android emulator CLI args | Not used | Not used | Not used |
-| `cloud` | BrowserStack placeholder only | BrowserStack placeholder only | BrowserStack placeholder only | BrowserStack placeholder only |
+| `cloud` | Reserved for cloud devices, not supported yet | Reserved for cloud devices, not supported yet | Reserved for cloud devices, not supported yet | Reserved for cloud devices, not supported yet |
 
 Android device IDs come from:
 

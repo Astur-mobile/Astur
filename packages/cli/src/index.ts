@@ -27,7 +27,7 @@ import {
   type InspectorDeviceAction
 } from './inspectorServer.js';
 import { openExternal } from './openExternal.js';
-import { buildInitFiles, defaultInitAnswers, promptInitAnswers } from './scaffold.js';
+import { buildInitFiles, defaultInitAnswers, initTargetChoices, promptInitAnswers } from './scaffold.js';
 
 interface CodegenArgs {
   help: boolean;
@@ -1344,6 +1344,7 @@ export const __testing = {
   printChecks,
   buildInitFiles,
   defaultInitAnswers,
+  initTargetChoices,
   parseCodegenArgs,
   selectCodegenDevice,
   buildCodegenConfig,
