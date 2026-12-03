@@ -72,6 +72,12 @@ export class IosAgentBridge {
     timer: NodeJS.Timeout;
   }> = [];
   private registration?: NativeAgentInfo;
+  /** Commands handed to the agent that have not answered or timed out yet. */
+  private inFlight = 0;
+  /** Runs while commands wait and the agent, idle, has not asked for one. */
+  private pickupTimer?: NodeJS.Timeout;
+  /** Set once the agent process is gone; every command fails with it. */
+  private exitReason?: string;
 
   private constructor(
     private readonly server: HttpServer,
@@ -140,7 +146,30 @@ export class IosAgentBridge {
     });
   }
 
+  /**
+   * The agent process has exited. Nothing will answer the commands that are
+   * waiting or running, so they fail now instead of at their timeout, and so
+   * does every later one.
+   */
+  agentExited(reason: string): void {
+    if (this.exitReason) {
+      return;
+    }
+
+    this.exitReason = reason;
+    this.clearPickupTimer();
+    this.queue.length = 0;
+    for (const [id, pending] of this.pending) {
+      if (pending.timer) {
+        clearTimeout(pending.timer);
+      }
+      this.pending.delete(id);
+      pending.reject(this.exitedError(pending.method));
+    }
+  }
+
   async close(): Promise<void> {
+    this.clearPickupTimer();
     for (const pending of this.pending.values()) {
       if (pending.timer) {
         clearTimeout(pending.timer);
@@ -148,7 +177,8 @@ export class IosAgentBridge {
       pending.reject(new AsturError(
         'AGENT_DISCONNECTED',
         'iOS XCUITest bridge closed before the command completed.',
-        { endpoint: this.endpoint, method: pending.method }
+        { endpoint: this.endpoint, method: pending.method },
+        { retryable: false }
       ));
     }
     this.pending.clear();
@@ -189,6 +219,10 @@ export class IosAgentBridge {
       params
     };
 
+    if (this.exitReason) {
+      return Promise.reject(this.exitedError(method));
+    }
+
     return new Promise((resolve, reject) => {
       this.pending.set(id, {
         method,
@@ -198,7 +232,57 @@ export class IosAgentBridge {
       this.queue.push(command);
       this.trace('queue', method, id);
       this.flushCommandPoll();
+      this.armPickupTimer();
     });
+  }
+
+  private exitedError(method: NativeAgentMethod): AsturError {
+    return new AsturError(
+      'IOS_XCTEST_AGENT_EXITED',
+      `The iOS XCUITest agent is no longer running (${this.exitReason}), so ${method} cannot run.`,
+      { endpoint: this.endpoint, method, reason: this.exitReason },
+      { retryable: false }
+    );
+  }
+
+  /**
+   * The agent runs one command at a time and asks for the next as soon as it
+   * is free, so a command can wait in the queue for as long as the one ahead
+   * of it takes. A command that waits while nothing is running, though, means
+   * nobody is asking: the runner has stopped. Without this a command queued
+   * after the runner crashed waited forever, since its own timeout only starts
+   * once the agent takes it.
+   */
+  private armPickupTimer(): void {
+    if (this.pickupTimer || this.queue.length === 0 || this.inFlight > 0 || this.exitReason) {
+      return;
+    }
+
+    this.pickupTimer = setTimeout(() => {
+      this.pickupTimer = undefined;
+      if (this.inFlight > 0) {
+        return;
+      }
+
+      for (const command of this.queue.splice(0)) {
+        const pending = this.pending.get(command.id);
+        this.pending.delete(command.id);
+        this.trace('unclaimed', command.method, command.id);
+        pending?.reject(new AsturError(
+          'IOS_XCTEST_AGENT_UNRESPONSIVE',
+          `The iOS XCUITest agent did not ask for ${command.method} within ${this.commandTimeout} ms while it had nothing else to run. The runner has probably stopped; its xcodebuild log has the reason.`,
+          { endpoint: this.endpoint, method: command.method, timeout: this.commandTimeout },
+          { retryable: false }
+        ));
+      }
+    }, this.commandTimeout);
+  }
+
+  private clearPickupTimer(): void {
+    if (this.pickupTimer) {
+      clearTimeout(this.pickupTimer);
+      this.pickupTimer = undefined;
+    }
   }
 
   private async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -274,6 +358,8 @@ export class IosAgentBridge {
   }
 
   private handleCommandPoll(response: ServerResponse): void {
+    // The agent is alive and free; whatever is queued is about to be taken.
+    this.clearPickupTimer();
     const command = this.queue.shift();
     if (command) {
       this.deliverCommand(response, command);
@@ -327,6 +413,8 @@ export class IosAgentBridge {
   }
 
   private deliverCommand(response: ServerResponse, command: BridgeCommand): void {
+    this.inFlight += 1;
+    this.clearPickupTimer();
     this.startCommandTimer(command);
     this.trace('deliver', command.method, command.id);
     writeJson(response, 200, command);
@@ -340,6 +428,8 @@ export class IosAgentBridge {
 
     pending.timer = setTimeout(() => {
       this.pending.delete(command.id);
+      this.inFlight = Math.max(0, this.inFlight - 1);
+      this.armPickupTimer();
       this.trace('timeout', command.method, command.id);
       pending.reject(new AsturError(
         'AGENT_COMMAND_TIMEOUT',
@@ -361,6 +451,7 @@ export class IosAgentBridge {
     this.pending.delete(body.id);
     if (pending.timer) {
       clearTimeout(pending.timer);
+      this.inFlight = Math.max(0, this.inFlight - 1);
     }
     this.trace(body.ok ? 'response-ok' : 'response-error', pending.method, body.id);
 
@@ -379,6 +470,7 @@ export class IosAgentBridge {
     }
 
     writeJson(response, 200, { ok: true });
+    this.armPickupTimer();
   }
 
   private trace(event: string, method: NativeAgentMethod | string | undefined, id: string): void {
