@@ -12,6 +12,7 @@
 		000000000000000000000042 /* AsturAgentServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000023 /* AsturAgentServer.swift */; };
 		000000000000000000000043 /* AsturAgentUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000024 /* AsturAgentUITests.swift */; };
 		000000000000000000000044 /* AsturAgentBridgeClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000025 /* AsturAgentBridgeClient.swift */; };
+		000000000000000000000046 /* AsturGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000026 /* AsturGeometry.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -31,6 +32,7 @@
 		000000000000000000000023 /* AsturAgentServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AsturAgentServer.swift; sourceTree = "<group>"; };
 		000000000000000000000024 /* AsturAgentUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AsturAgentUITests.swift; sourceTree = "<group>"; };
 		000000000000000000000025 /* AsturAgentBridgeClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AsturAgentBridgeClient.swift; sourceTree = "<group>"; };
+		000000000000000000000026 /* AsturGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AsturGeometry.swift; sourceTree = "<group>"; };
 		000000000000000000000030 /* AsturIOSAgentHost.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AsturIOSAgentHost.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		000000000000000000000031 /* AsturIOSAgentUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AsturIOSAgentUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -85,6 +87,7 @@
 			children = (
 				000000000000000000000022 /* AsturAgent.swift */,
 				000000000000000000000025 /* AsturAgentBridgeClient.swift */,
+				000000000000000000000026 /* AsturGeometry.swift */,
 				000000000000000000000023 /* AsturAgentServer.swift */,
 				000000000000000000000024 /* AsturAgentUITests.swift */,
 			);
@@ -221,6 +224,7 @@
 			files = (
 				000000000000000000000041 /* AsturAgent.swift in Sources */,
 				000000000000000000000044 /* AsturAgentBridgeClient.swift in Sources */,
+				000000000000000000000046 /* AsturGeometry.swift in Sources */,
 				000000000000000000000042 /* AsturAgentServer.swift in Sources */,
 				000000000000000000000043 /* AsturAgentUITests.swift in Sources */,
 			);
