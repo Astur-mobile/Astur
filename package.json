@@ -20,6 +20,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:build": "npm run build && vitest run",
+    "build:android-agent": "node ./scripts/build-android-agent.mjs",
     "sync:sponsors": "node ./scripts/sync-sponsors.mjs"
   },
   "devDependencies": {
