@@ -14,7 +14,7 @@ Local iOS automation requires macOS because Apple's simulator, Xcode, `xcrun`, `
 
 ## Required For All Users
 
-- Node.js 18 or newer
+- Node.js 22 or newer
 - npm 9 or newer
 - Playwright Test, installed through `@astur-mobile/test`
 - A terminal with access to the platform tools on `PATH`

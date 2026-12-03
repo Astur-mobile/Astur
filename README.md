@@ -74,7 +74,7 @@ Adding Astur to an existing project instead:
 npm install -D @astur-mobile/test astur-mobile @playwright/test
 ```
 
-**Requirements:** Node.js 18 or newer. For Android, the SDK platform-tools (`adb`) and an emulator
+**Requirements:** Node.js 22 or newer. For Android, the SDK platform-tools (`adb`) and an emulator
 or a device with USB debugging. For iOS, macOS with Xcode; real devices also need an Apple signing
 team for the XCUITest runner. `npx astur-mobile doctor` checks all of it and says what is missing.
 

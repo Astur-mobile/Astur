@@ -18,7 +18,7 @@ La automatización local de iOS necesita macOS porque el simulador de Apple, Xco
 
 ## Necesario para todo el mundo
 
-- Node.js 18 o superior
+- Node.js 22 o superior
 - npm 9 o superior
 - Playwright Test, instalado mediante `@astur-mobile/test`
 - Una terminal con acceso a las herramientas de plataforma en el `PATH`

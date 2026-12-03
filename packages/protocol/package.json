@@ -39,6 +39,9 @@
     "types"
   ],
   "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22"
+  },
   "author": "Amr Salem",
   "type": "module",
   "main": "./dist/index.js",
