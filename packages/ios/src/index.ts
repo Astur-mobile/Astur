@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdtemp, readFile, readdir, rm, unlink } from 'node:fs/promises';
 import { execFile, type ChildProcess } from 'node:child_process';
 import { createServer as createHttpServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from 'node:http';
@@ -2276,25 +2276,35 @@ function resolveDefaultIosAgentProject(): string {
   return sourceProject;
 }
 
-function iosAgentSourceStamp(projectPath: string): string {
+/**
+ * Names the DerivedData directory a build of the agent goes into, from the
+ * content of its sources. Timestamps would not do: npm gives every file in a
+ * package the same one, so an upgrade with a fixed agent looked unchanged.
+ */
+export function iosAgentSourceStamp(projectPath: string): string {
   const projectRoot = dirname(projectPath);
-  const candidates = [
-    'AsturAgent.swift',
-    'AsturAgentBridgeClient.swift',
-    'AsturAgentServer.swift',
-    'AsturAgentUITests.swift',
-    'AsturIOSAgent.xcodeproj/project.pbxproj'
-  ];
-  const latest = candidates.reduce((max, candidate) => {
+  const hash = createHash('sha256');
+  for (const source of IOS_AGENT_SOURCES) {
+    hash.update(`${source}\0`);
     try {
-      return Math.max(max, statSync(join(projectRoot, candidate)).mtimeMs);
+      hash.update(readFileSync(join(projectRoot, source)));
     } catch {
-      return max;
+      hash.update('missing');
     }
-  }, 0);
+    hash.update('\0');
+  }
 
-  return Math.max(1, Math.floor(latest)).toString(36);
+  return hash.digest('hex').slice(0, 16);
 }
+
+const IOS_AGENT_SOURCES = [
+  'AsturAgent.swift',
+  'AsturAgentBridgeClient.swift',
+  'AsturAgentServer.swift',
+  'AsturAgentUITests.swift',
+  'AsturGeometry.swift',
+  'AsturIOSAgent.xcodeproj/project.pbxproj'
+];
 
 function pathSafeName(value: string): string {
   return value.replace(/[^a-zA-Z0-9._-]+/g, '-');
