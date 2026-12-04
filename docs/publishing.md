@@ -131,31 +131,41 @@ npm publish selected workspaces --access public --provenance --tag <tag>
 
 ### Trusted publishing
 
-The release workflow can publish without a long-lived npm token. npm calls this
-trusted publishing: the workflow proves who it is with a GitHub OIDC token, and
-npm accepts it for packages that list this workflow as a trusted publisher.
-Until a package has one, npm falls back to the `NPM_TOKEN` secret, so the
-workflow works before and after the switch.
+The release workflow publishes through npm trusted publishing and nothing else.
+The workflow proves who it is with a GitHub OIDC token, and npm accepts it
+because each package lists this workflow as its trusted publisher. There is no
+npm token in the repository to store, rotate or leak, and each package's
+**Publishing access** is set to "Require two-factor authentication and disallow
+tokens", so a token couldn't publish even if one existed. A maintainer can
+still publish by hand from their own machine with 2FA.
 
-To set it up, for each of the eight public packages (`@astur-mobile/protocol`,
-`core`, `android`, `ios`, `test`, `cli`, `astur-mobile` and `create-astur`), on
-npmjs.com open the package's **Settings > Trusted publishing**, choose GitHub
-Actions, and enter:
+Each of the eight public packages (`@astur-mobile/protocol`, `core`, `android`,
+`ios`, `test`, `cli`, `astur-mobile` and `create-astur`) trusts:
 
-- Organization or user: `Astur-mobile`
-- Repository: `Astur`
-- Workflow filename: `release.yml` (the file name only)
-- Environment: leave empty
-- Allowed actions: tick `npm publish`. Publishers created since September 2026
-  only allow `npm stage publish` unless you tick it.
+- Repository: `Astur-mobile/Astur`
+- Workflow filename: `release.yml`
+- Environment: none
+- Allowed actions: `npm publish`
+
+To add a new package, or to set one up again, publish it once by hand, then
+from a logged-in npm CLI (`npm login --auth-type=web`) run:
+
+```bash
+npm trust github <package> --file release.yml --repo Astur-mobile/Astur --allow-publish --yes
+npm access set mfa=publish <package>
+```
+
+Both commands ask for 2FA in the browser. Ticking "skip two-factor
+authentication for the next 5 minutes" lets the rest of a batch through.
+`npm trust list <package>` shows what a package trusts.
+
+To point a dist-tag at a version that is already published (the release
+workflow sets the tag you choose when it publishes), run it by hand with 2FA:
+`npm dist-tag add <package>@<version> <tag>` for each package.
 
 npm does not check these settings when you save them; a mistake shows up as
 `ENEEDAUTH` on the next release. A new trusted publisher that has not published
 within two days expires and has to be added again.
-
-After a release has gone out this way, remove the `NPM_TOKEN` secret and, in
-each package's **Settings > Publishing access**, choose "Require two-factor
-authentication and disallow tokens". Trusted publishing keeps working.
 
 Requirements, which the workflow meets: npm 11.5.1 or newer (it installs npm
 11), Node 22.14 or newer, a GitHub-hosted runner, and the `id-token: write`
