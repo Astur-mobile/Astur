@@ -29,6 +29,17 @@ All notable changes to Astur are documented here. Versions follow the
 - **Android: a wrong selector fails after one timeout, not two.**
 - **Android: the agent is stopped when the test process exits** without closing the session
   (Ctrl+C, a crash, a closed terminal), instead of being left running on the device.
+- **Android Flutter: Astur runs the Flutter that built the APK.** With more than one Flutter
+  installed, it took the first one from a fixed list of folders, ahead of the one on `PATH`.
+  With the wrong one, the app couldn't be read (`ill-formed kernel`) or didn't compile. Astur
+  now reads which Dart SDK built the APK and runs the matching Flutter, or the one on `PATH`
+  if it can't tell. When `ASTUR_FLUTTER_PATH` points at a Flutter that didn't build the APK,
+  it fails at once with `FLUTTER_SDK_MISMATCH` and names the one that did. `ASTUR_FLUTTER_PATH`
+  is now used as given, instead of quietly falling back to another Flutter when it's wrong.
+- **Android Flutter: the project's packages come from the same SDK.** Astur runs
+  `flutter pub get` with that Flutter when the project hasn't been resolved yet or was resolved
+  by another one. A failed `flutter run` says which `flutter` it ran, and a compile error is
+  reported as one instead of as a failed install.
 - **Both platforms: an element that becomes actionable within the timeout is acted on**,
   instead of failing on the first check.
 - **Waits and assertions stop at once on errors that can't clear up** (the agent is gone, a

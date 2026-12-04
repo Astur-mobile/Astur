@@ -59,7 +59,7 @@ Flutter paints its own pixels instead of using native widgets, so on **Android**
 
 - **A debug (or profile) build.** The Dart VM service only exists in debug/profile builds — a `--release` APK cannot be driven this way.
 - **`ASTUR_FLUTTER_PROJECT`** — path to the Flutter app's **source** directory (the folder with `pubspec.yaml`). It is used as the working directory for `flutter run` so the expression compiler is available.
-- **The `flutter` CLI** on `PATH`, or **`ASTUR_FLUTTER_PATH`** pointing at the `flutter` binary. Astur also probes common install locations (`~/development/flutter/bin`, `~/fvm/default/bin`, Homebrew, …).
+- **The Flutter SDK that built the APK.** Astur evaluates Dart inside the app, and the app only accepts code compiled by the Dart SDK it was built with. Astur reads that from the APK and runs the matching `flutter` from the one on `PATH`, `FLUTTER_ROOT` and common install locations (`~/development/flutter/bin`, `~/fvm/default/bin`, Homebrew, …). If it can't tell, it uses the one on `PATH`. Set **`ASTUR_FLUTTER_PATH`** to pick the `flutter` binary yourself. Before `flutter run`, Astur runs `flutter pub get` with the same SDK if the project hasn't been resolved yet or was resolved by another one.
 - Optional: **`ASTUR_FLUTTER=1`** forces the Flutter path, `ASTUR_FLUTTER=0` disables it (otherwise detection is automatic).
 
 ```bash
