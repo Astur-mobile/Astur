@@ -28,7 +28,7 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",
-    "@types/node": "^26.1.1",
+    "@types/node": "^26.6.11",
     "@vitest/coverage-v8": "^4.1.12",
     "astur-mobile": "0.7.1-beta",
     "create-astur": "0.7.1-beta",
