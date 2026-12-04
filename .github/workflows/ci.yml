@@ -78,6 +78,13 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+          # Reuse Gradle and its downloads between runs. Without this every run
+          # fetches the build plugins from Maven Central, which sometimes answers
+          # GitHub's shared runners with 429 Too Many Requests.
+          cache: gradle
+          cache-dependency-path: |
+            packages/android-agent/*.gradle*
+            packages/android-agent/gradle/wrapper/gradle-wrapper.properties
 
       - name: Build the agent APKs
         working-directory: packages/android-agent
