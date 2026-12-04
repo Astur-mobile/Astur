@@ -16,8 +16,9 @@ final class AsturAgentUITests: XCTestCase {
         let shouldLaunch = runtimeValue("ASTUR_AUT_LAUNCH", environment: environment) != "0"
         let bridgeUrl = runtimeValue("ASTUR_IOS_AGENT_BRIDGE_URL", environment: environment).flatMap(URL.init(string:))
         let bridgeToken = runtimeValue("ASTUR_IOS_AGENT_BRIDGE_TOKEN", environment: environment)
+        let build = runtimeValue("ASTUR_AGENT_BUILD", environment: environment) ?? "dev"
 
-        let agent = AsturAgent(bundleIdentifier: bundleIdentifier)
+        let agent = AsturAgent(bundleIdentifier: bundleIdentifier, build: build)
         if shouldLaunch {
             agent.launchIfNeeded()
         }

@@ -75,18 +75,6 @@ private struct TextInputProfile {
     let empty: Bool
 }
 
-private struct AsturPoint {
-    let x: Int
-    let y: Int
-
-    func toDictionary() -> [String: Int] {
-        [
-            "x": x,
-            "y": y
-        ]
-    }
-}
-
 private struct AsturElementDragTarget {
     let point: AsturPoint?
     let selector: AsturSelector?
@@ -104,21 +92,6 @@ private struct AsturDragGesture {
     let durationMs: Int
 }
 
-private struct AsturBounds {
-    let x: Int
-    let y: Int
-    let width: Int
-    let height: Int
-
-    func toDictionary() -> [String: Int] {
-        [
-            "x": x,
-            "y": y,
-            "width": width,
-            "height": height
-        ]
-    }
-}
 
 private struct AsturElementSnapshot {
     let id: String?
@@ -168,9 +141,12 @@ private struct AsturElementSnapshot {
 
 final class AsturAgent {
     private let app: XCUIApplication
+    /// Fingerprint of the agent sources, set by the host when it builds the agent.
+    private let build: String
 
-    init(bundleIdentifier: String) {
+    init(bundleIdentifier: String, build: String = "dev") {
         self.app = XCUIApplication(bundleIdentifier: bundleIdentifier)
+        self.build = build
         AsturAgent.disableQuiescenceWaitingOnce()
     }
 
@@ -488,7 +464,7 @@ final class AsturAgent {
         [
             "id": "astur-ios-xctest",
             "platform": "ios",
-            "version": "0.1.0-alpha.0",
+            "version": build,
             "protocolVersion": 1,
             "capabilities": supportedCapabilities
         ]
@@ -519,7 +495,7 @@ final class AsturAgent {
             value: nil,
             type: elementTypeName(app.elementType),
             enabled: true,
-            visible: !appFrame.isEmpty,
+            visible: AsturGeometry.isMeasurable(appFrame) && !appFrame.isEmpty,
             selected: nil,
             focused: nil,
             bounds: bounds(appFrame),
@@ -543,7 +519,7 @@ final class AsturAgent {
         let label = snapshot.label.nonEmpty
         let value = stringValue(snapshot.value)?.nonEmpty
         let placeholder = snapshot.placeholderValue?.nonEmpty
-        let visible = !frame.isEmpty && (viewport.isEmpty || frame.intersects(viewport))
+        let visible = AsturGeometry.isShown(frame, in: viewport, ifViewportUnknown: true)
 
         var children: [AsturElementSnapshot] = []
         // Bound recursion depth so a deeply-nested WebView DOM can't explode the
@@ -732,7 +708,7 @@ final class AsturAgent {
         }
 
         element.tap()
-        usleep(UInt32(max(30, intervalMs!) * 1_000))
+        usleep(AsturGeometry.microseconds(milliseconds: intervalMs!, minimum: 30))
         element.tap()
     }
 
@@ -743,7 +719,7 @@ final class AsturAgent {
         }
 
         coordinate.tap()
-        usleep(UInt32(max(30, intervalMs!) * 1_000))
+        usleep(AsturGeometry.microseconds(milliseconds: intervalMs!, minimum: 30))
         coordinate.tap()
     }
 
@@ -829,6 +805,9 @@ final class AsturAgent {
     }
 
     private func resolveElement(_ selector: AsturSelector, options: AsturElementActionOptions) throws -> XCUIElement {
+        // One timeout covers finding the element and it becoming actionable,
+        // so a button that enables a moment after it appears is still tapped.
+        let deadline = Date().addingTimeInterval(Double(max(0, options.wait.timeoutMs)) / 1_000)
         guard var element = waitForElementObject(selector, options: options.wait) else {
             throw elementNotFound(selector, options: options)
         }
@@ -845,8 +824,19 @@ final class AsturAgent {
             element = refreshed
         }
 
-        try ensureActionable(element, selector: selector, requirements: options.actionability)
-        return element
+        let poll = AsturGeometry.microseconds(milliseconds: min(max(50, options.wait.intervalMs), actionabilityPollMs))
+        while true {
+            guard let failure = actionabilityFailure(element, selector: selector, requirements: options.actionability) else {
+                return element
+            }
+
+            if Date() >= deadline {
+                throw failure
+            }
+
+            usleep(poll)
+            element = findElementObject(selector) ?? element
+        }
     }
 
     private func elementNotFound(_ selector: AsturSelector, options: AsturElementActionOptions) -> AsturAgentFailure {
@@ -884,13 +874,13 @@ final class AsturAgent {
         }
     }
 
-    private func ensureActionable(
+    private func actionabilityFailure(
         _ element: XCUIElement,
         selector: AsturSelector,
         requirements: AsturActionability
-    ) throws {
+    ) -> AsturAgentFailure? {
         if requirements.visible && !isVisible(element) {
-            throw AsturAgentFailure(
+            return AsturAgentFailure(
                 code: "ELEMENT_NOT_VISIBLE",
                 message: "Element is not visible.",
                 details: actionabilityFailureDetails(element, selector: selector, failed: "visible")
@@ -898,7 +888,7 @@ final class AsturAgent {
         }
 
         if requirements.enabled && !element.isEnabled {
-            throw AsturAgentFailure(
+            return AsturAgentFailure(
                 code: "ELEMENT_DISABLED",
                 message: "Element is disabled.",
                 details: actionabilityFailureDetails(element, selector: selector, failed: "enabled")
@@ -907,7 +897,7 @@ final class AsturAgent {
 
         let stable = requirements.stable ? isStable(element) : nil
         if requirements.stable && stable == false {
-            throw AsturAgentFailure(
+            return AsturAgentFailure(
                 code: "ELEMENT_UNSTABLE",
                 message: "Element bounds are not stable.",
                 details: actionabilityFailureDetails(element, selector: selector, failed: "stable", stable: stable)
@@ -915,12 +905,14 @@ final class AsturAgent {
         }
 
         if requirements.hittable && !element.isHittable {
-            throw AsturAgentFailure(
+            return AsturAgentFailure(
                 code: "ELEMENT_NOT_HITTABLE",
                 message: "Element is not hittable.",
                 details: actionabilityFailureDetails(element, selector: selector, failed: "hittable", stable: stable)
             )
         }
+
+        return nil
     }
 
     private func locatorFailureDetails(
@@ -992,7 +984,7 @@ final class AsturAgent {
         }
 
         let deadline = Date().addingTimeInterval(Double(max(0, options.timeoutMs)) / 1_000)
-        let interval = UInt32(max(30, options.intervalMs) * 1_000)
+        let interval = AsturGeometry.microseconds(milliseconds: options.intervalMs, minimum: 30)
 
         while Date() < deadline {
             usleep(interval)
@@ -1018,7 +1010,7 @@ final class AsturAgent {
         }
 
         let deadline = Date().addingTimeInterval(Double(max(0, options.timeoutMs)) / 1_000)
-        let interval = UInt32(max(30, options.intervalMs) * 1_000)
+        let interval = AsturGeometry.microseconds(milliseconds: options.intervalMs, minimum: 30)
 
         while Date() < deadline {
             usleep(interval)
@@ -1344,14 +1336,7 @@ final class AsturAgent {
     }
 
     private func clamp(_ point: AsturPoint) -> AsturPoint {
-        let frame = app.frame
-        let maxX = max(1, Int(frame.maxX.rounded(.down)) - 1)
-        let maxY = max(1, Int(frame.maxY.rounded(.down)) - 1)
-
-        return AsturPoint(
-            x: min(max(0, point.x), maxX),
-            y: min(max(0, point.y), maxY)
-        )
+        AsturGeometry.clamp(point, to: app.frame)
     }
 
     private func clearText(_ element: XCUIElement) {
@@ -1494,8 +1479,7 @@ final class AsturAgent {
             return false
         }
 
-        let frame = element.frame
-        return !frame.isEmpty && frame.intersects(app.frame)
+        return AsturGeometry.isShown(element.frame, in: app.frame, ifViewportUnknown: false)
     }
 
     private func isStable(_ element: XCUIElement) -> Bool {
@@ -1691,8 +1675,8 @@ final class AsturAgent {
         if snapshot.type == "XCUIElementTypeOther" {
             let coversViewport = snapshot.bounds.x <= 1
                 && snapshot.bounds.y <= 1
-                && snapshot.bounds.width >= max(1, Int(viewport.width.rounded()) - 2)
-                && snapshot.bounds.height >= max(1, Int(viewport.height.rounded()) - 2)
+                && snapshot.bounds.width >= max(1, AsturGeometry.safeInt(viewport.width) - 2)
+                && snapshot.bounds.height >= max(1, AsturGeometry.safeInt(viewport.height) - 2)
             return hasName && !coversViewport
         }
 
@@ -1745,7 +1729,7 @@ final class AsturAgent {
         let frame = element.frame
         let label = element.label.nonEmpty
         let value = lightweightSnapshotValue(element, type: elementType)
-        let visible = !frame.isEmpty && (viewport.isEmpty || frame.intersects(viewport))
+        let visible = AsturGeometry.isShown(frame, in: viewport, ifViewportUnknown: true)
         let children = treeChildElements(element, type: elementType, frame: frame, viewport: viewport)
             .map { treeLeafSnapshot($0, viewport: viewport) }
             .filter { isUsefulTreeSnapshot($0, viewport: viewport) }
@@ -1770,7 +1754,7 @@ final class AsturAgent {
         let frame = element.frame
         let label = element.label.nonEmpty
         let value = lightweightSnapshotValue(element, type: elementType)
-        let visible = !frame.isEmpty && (viewport.isEmpty || frame.intersects(viewport))
+        let visible = AsturGeometry.isShown(frame, in: viewport, ifViewportUnknown: true)
 
         return AsturElementSnapshot(
             id: element.identifier.nonEmpty,
@@ -1848,12 +1832,7 @@ final class AsturAgent {
     }
 
     private func bounds(_ frame: CGRect) -> AsturBounds {
-        AsturBounds(
-            x: Int(frame.minX.rounded()),
-            y: Int(frame.minY.rounded()),
-            width: max(0, Int(frame.width.rounded())),
-            height: max(0, Int(frame.height.rounded()))
-        )
+        AsturGeometry.bounds(frame)
     }
 
     private func parseSelectorFromParams(_ params: [String: Any]) throws -> AsturSelector {
@@ -2020,6 +1999,7 @@ private let defaultSwipeMs = 200     // 200ms (was 300ms) — faster swipe gestu
 private let defaultDragMs = 400      // 400ms (was 700ms) — faster drag gestures
 private let maxFullTreeNodes = 1_200 // cap for full-hierarchy snapshot tree payload (breadth)
 private let maxFullTreeDepth = 40     // cap for full-hierarchy snapshot tree depth (bounds deep WebView DOMs)
+private let actionabilityPollMs = 100 // how often an action re-checks a found element that is not actionable yet
 private let maxTreeSnapshotChildren = 48
 private let maxTreeSnapshotOtherScan = 16
 private let maxTreeSnapshotOtherPerQuery = 6

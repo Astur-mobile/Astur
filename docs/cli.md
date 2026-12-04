@@ -80,7 +80,7 @@ npx astur-mobile init --yes
 The wizard asks for:
 
 - Android, iOS, or both
-- emulator, simulator, real device, or BrowserStack placeholder config
+- emulator, simulator, or real device
 - local app path, app download URL, or already-installed package/bundle
 - default mobile element timeout
 - HTML/JUnit reports
@@ -94,8 +94,6 @@ Generated files:
 - `ASTUR_SETUP.md`
 
 Existing files are not overwritten.
-
-BrowserStack config is scaffolded for the expected environment variables, but cloud execution is not implemented in the current beta. Local emulator, simulator, and real-device paths are runnable today.
 
 ## `test`
 
@@ -145,7 +143,7 @@ Current beta behavior:
 - lets you install an uploaded APK, a simulator `.app`, or a real-device `.ipa`, launch an already-installed app by package/bundle id, grant/revoke permissions, and clear app data/cache where the platform supports it
 - exports TypeScript or JavaScript test code using the `@astur-mobile/test` API
 
-The device mirror can appear a moment before the UI tree fills. Real-device screenshots, UI-tree inspection, and native actions require a healthy Astur iOS agent bound to the app bundle id. Plain `npx astur-mobile codegen --ios` defaults the bundle id to `com.astur.demo`; pass `--app-id` (or set `ASTUR_IOS_BUNDLE_ID`) for your own app. Always pass a simulator `.app` or real-device `.ipa` with `--app` on first run so Astur can install it — if you pass only `--app-id` and the app is not installed, Astur returns `IOS_APP_NOT_INSTALLED`. For real devices, set `ASTUR_IOS_DEVELOPMENT_TEAM` so Xcode can sign the bundled XCUITest runner, and make sure the macOS signing keychain is unlocked. When the tree cannot be read, the inspector shows the platform error in the header status area instead of silently rendering an empty tree.
+The device mirror can appear a moment before the UI tree fills. Real-device screenshots, UI-tree inspection, and native actions require a healthy Astur iOS agent bound to the app bundle id. Plain `npx astur-mobile codegen --ios` defaults the bundle id to `com.astur.demo`; pass `--app-id` (or set `ASTUR_IOS_BUNDLE_ID`) for your own app. With `--app` and no `--app-id`, Astur reads the bundle id from the `.app` or `.ipa` itself. Always pass a simulator `.app` or real-device `.ipa` with `--app` on first run so Astur can install it — if you pass only `--app-id` and the app is not installed, Astur returns `IOS_APP_NOT_INSTALLED`. For real devices, set `ASTUR_IOS_DEVELOPMENT_TEAM` so Xcode can sign the bundled XCUITest runner, and make sure the macOS signing keychain is unlocked. When the tree cannot be read, the inspector shows the platform error in the header status area instead of silently rendering an empty tree.
 
 Flags:
 
@@ -154,6 +152,7 @@ Flags:
 - `--device <id>`
 - `--app <path>`
 - `--app-id <package-or-bundle-id>`
+- `--launch-timeout <ms>`: how long to wait for the device agent to start. The first iOS run builds the XCUITest agent, which can take longer than the default 60 seconds on a slow machine.
 - `--ui` (default)
 - `--no-ui`
 - `--no-launch`

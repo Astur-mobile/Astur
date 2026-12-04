@@ -18,9 +18,11 @@ import { createAndroidDriver } from '@astur-mobile/android';
 import {
   by,
   checkedStateOf,
+  isRetryableError,
   delay,
   MobileLocator,
   subtreeText,
+  TimeoutError,
   waitFor,
   AsturRuntime,
   type AsturConfig,
@@ -1079,7 +1081,8 @@ async function runMobileAssertion(
   _locator: MobileLocator,
   assertion: () => Promise<unknown>,
   failureMessage: string,
-  negatedMessage: string
+  negatedMessage: string,
+  describeReceived?: (error: unknown) => string | undefined
 ): AsturMatcherResult {
   try {
     await assertion();
@@ -1090,9 +1093,29 @@ async function runMobileAssertion(
   } catch (error) {
     return {
       pass: false,
-      message: () => formatAssertionFailure(error, failureMessage)
+      message: () => describeMobileFailure(failureMessage, error, describeReceived?.(error))
     };
   }
+}
+
+/**
+ * What was expected, what was there, and why the wait ended. The wait's own
+ * error reads "Timed out waiting for <selector>" both for a missing element and
+ * for one with the wrong value, so on its own it points the wrong way.
+ */
+function describeMobileFailure(expectation: string, error: unknown, received: string | undefined): string {
+  const reason = error instanceof Error ? error.message : String(error);
+  return [received ? `${expectation} ${received}` : expectation, reason].join('\n');
+}
+
+/** A wait that ran out of time without ever reading the device successfully. */
+function timedOutCleanly(error: unknown): boolean {
+  if (!(error instanceof TimeoutError)) {
+    return false;
+  }
+
+  const details = error.details as { lastError?: unknown } | undefined;
+  return details?.lastError === undefined;
 }
 
 async function runMobileSnapshotAssertion(
@@ -1101,7 +1124,8 @@ async function runMobileSnapshotAssertion(
   predicate: (snapshot: MobileElementSnapshot) => boolean,
   options: WaitOptions | undefined,
   failureMessage: string,
-  negatedMessage: string
+  negatedMessage: string,
+  describeSnapshot?: (snapshot: MobileElementSnapshot) => string
 ): AsturMatcherResult {
   if (isNot) {
     return runNegatedAssertion(
@@ -1115,11 +1139,22 @@ async function runMobileSnapshotAssertion(
     );
   }
 
+  let last: MobileElementSnapshot | undefined;
   return runMobileAssertion(
     locator,
-    () => locator.waitForSnapshot(predicate, options),
+    () => locator.waitForSnapshot((snapshot) => {
+      last = snapshot;
+      return predicate(snapshot);
+    }, options),
     failureMessage,
-    negatedMessage
+    negatedMessage,
+    (error) => {
+      if (last) {
+        return describeSnapshot?.(last);
+      }
+
+      return timedOutCleanly(error) ? 'No element matched.' : undefined;
+    }
   );
 }
 
@@ -1138,7 +1173,8 @@ async function runMobileValueAssertion(
     (snapshot) => matchesExpectedText(snapshot[field], expected, options),
     options,
     failureMessage,
-    negatedMessage
+    negatedMessage,
+    (snapshot) => `Received ${field}: ${snapshot[field] === undefined ? 'none' : JSON.stringify(snapshot[field])}.`
   );
 }
 
@@ -1161,7 +1197,8 @@ type NegatedReading = { value: boolean | typeof ABSENT } | { error: unknown };
  *
  * Only a clean reading can pass. A probe that throws (the device or page could
  * not be read) is retried, and if the deadline arrives on an error the
- * assertion fails whichever way it was written. An absent element satisfies
+ * assertion fails whichever way it was written. An error that cannot clear up
+ * (the agent exited) fails it at once. An absent element satisfies
  * neither side of an attribute assertion, as in Playwright; matchers where
  * absence has a meaning (visible, hidden, exist) answer the probe themselves.
  *
@@ -1187,6 +1224,9 @@ async function runNegatedAssertion(
       last = { value };
     } catch (error) {
       last = { error };
+      if (!isRetryableError(error)) {
+        break;
+      }
     }
 
     await delay(interval);

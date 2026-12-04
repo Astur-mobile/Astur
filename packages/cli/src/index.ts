@@ -27,7 +27,7 @@ import {
   type InspectorDeviceAction
 } from './inspectorServer.js';
 import { openExternal } from './openExternal.js';
-import { buildInitFiles, defaultInitAnswers, promptInitAnswers } from './scaffold.js';
+import { buildInitFiles, defaultInitAnswers, initTargetChoices, promptInitAnswers } from './scaffold.js';
 
 interface CodegenArgs {
   help: boolean;
@@ -39,6 +39,7 @@ interface CodegenArgs {
   deviceId?: string;
   appPath?: string;
   appId?: string;
+  launchTimeout?: number;
 }
 
 interface CodegenBootstrap {
@@ -633,6 +634,8 @@ ${colors.bold('Options')}
   --device <id>        Prefer a specific device id/UDID
   --app <path>         App path to install/use for launch (.apk, .app, .ipa)
   --app-id <id>        Installed package (Android) or bundle id (iOS)
+  --launch-timeout <ms>
+                       How long to wait for the device agent to start
   --ui                 Open Astur Inspector UI (default)
   --no-ui              Print CLI summary only
   --no-launch          Skip app launch even if app metadata is available
@@ -807,6 +810,17 @@ function parseCodegenArgs(args: string[]): CodegenArgs {
         index += 1;
         break;
       }
+      case '--launch-timeout': {
+        const value = args[index + 1];
+        const ms = Number(value);
+        if (!value || !Number.isInteger(ms) || ms <= 0) {
+          throw new Error(`--launch-timeout takes a whole number of milliseconds, got ${value ?? 'nothing'}`);
+        }
+
+        parsed.launchTimeout = ms;
+        index += 1;
+        break;
+      }
       default:
         if (token.startsWith('-')) {
           throw new Error(`Unknown codegen option: ${token}`);
@@ -886,13 +900,22 @@ async function bootstrapCodegen(runtime: AsturRuntime, selected: DeviceInfo, par
 }
 
 function buildCodegenConfig(selected: DeviceInfo, parsed: CodegenArgs): AsturConfig {
-  const appId = parsed.appId ?? defaultCodegenAppId(selected.platform);
+  // An iOS app passed with --app names itself: the driver reads the bundle id
+  // from it. A default (the demo app, or an id left in the environment) would
+  // launch some other app than the one just installed.
+  const appId = parsed.appId
+    ?? (selected.platform === 'ios' && parsed.appPath ? undefined : defaultCodegenAppId(selected.platform));
   const config: AsturConfig = {
     platform: selected.platform,
-    device: {
-      id: selected.id
-    }
+    device: selected.platform === 'ios'
+      // Pinning the kind keeps a simulator on the simulator path even when
+      // Xcode also lists it as a connected device.
+      ? { id: selected.id, kind: selected.kind }
+      : { id: selected.id }
   };
+  if (parsed.launchTimeout) {
+    config.agent = { launchTimeout: parsed.launchTimeout };
+  }
 
   if (!parsed.appPath && !appId) {
     return config;
@@ -915,7 +938,7 @@ function buildCodegenConfig(selected: DeviceInfo, parsed: CodegenArgs): AsturCon
     mode: 'required',
     install: true,
     legacyFallback: 'never',
-    launchTimeout: 60_000,
+    launchTimeout: parsed.launchTimeout ?? 60_000,
     commandTimeout: 20_000
   };
   return config;
@@ -1321,6 +1344,7 @@ export const __testing = {
   printChecks,
   buildInitFiles,
   defaultInitAnswers,
+  initTargetChoices,
   parseCodegenArgs,
   selectCodegenDevice,
   buildCodegenConfig,

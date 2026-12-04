@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdtemp, readFile, readdir, rm, unlink } from 'node:fs/promises';
 import { execFile, type ChildProcess } from 'node:child_process';
 import { createServer as createHttpServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from 'node:http';
@@ -46,6 +46,7 @@ import {
   connectNativeAgentClient,
   delay,
   FLUTTER_NETWORK_CAPABILITIES,
+  formatSelector,
   isPrintableCharacter,
   resolveRedactionOptions,
   toNetworkRecords,
@@ -63,6 +64,7 @@ import {
   type NetworkRequestRecord,
   type PlatformDriver,
   type PlatformSession,
+  TimeoutError,
   type WebEvaluator,
   type WebViewSelector
 } from '@astur-mobile/core';
@@ -246,6 +248,8 @@ interface DevicectlDeviceJson {
   hardwareProperties?: {
     marketingName?: string;
     platform?: string;
+    /** "physical" for a real device. */
+    reality?: string;
     udid?: string;
   };
 }
@@ -427,12 +431,16 @@ export class IosDriver implements PlatformDriver {
       this.listSimulators().catch(() => [])
     ]);
 
-    return [...realDevices, ...simulators];
+    return [...withoutSimulators(realDevices, simulators), ...simulators];
   }
 
   private async listDevicesForSelector(selector: DeviceSelector): Promise<DeviceInfo[]> {
     if (selector.kind === 'real') {
-      return this.listConnectedDevices();
+      const [realDevices, simulators] = await Promise.all([
+        this.listConnectedDevices(),
+        this.listSimulators().catch(() => [])
+      ]);
+      return withoutSimulators(realDevices, simulators);
     }
 
     if (selector.kind === 'simulator') {
@@ -460,7 +468,7 @@ export class IosDriver implements PlatformDriver {
     if (capabilities.device.cloud) {
       throw new AsturError(
         'CLOUD_PROVIDER_NOT_IMPLEMENTED',
-        'BrowserStack execution is scaffolded by Astur init, but the cloud driver is not implemented in this alpha. Use a local iOS simulator or real device for now.',
+        'Cloud devices (device.cloud) are not supported yet. Use a local iOS simulator or a real device.',
         { cloud: capabilities.device.cloud }
       );
     }
@@ -652,6 +660,12 @@ export class IosDriver implements PlatformDriver {
       const endpoint = bridge.agentEndpoint;
       let agentProcess: ChildProcess | undefined;
       const output = createBoundedOutputCapture();
+      const agentSettings = bundledAgentBuildSettings({
+        projectPath: config.projectPath,
+        bundleId,
+        bridgeUrl: endpoint,
+        bridgeToken: bridge.token
+      });
 
       try {
         agentProcess = spawnCommand(this.xcodebuildPath, [
@@ -666,23 +680,14 @@ export class IosDriver implements PlatformDriver {
           '-derivedDataPath',
           derivedDataPath,
           '-only-testing:AsturIOSAgentUITests/AsturAgentUITests/testAgentServer',
-          `ASTUR_AUT_BUNDLE_ID=${bundleId}`,
-          'ASTUR_AUT_LAUNCH=1',
-          `ASTUR_IOS_AGENT_BRIDGE_URL=${endpoint}`,
-          `ASTUR_IOS_AGENT_BRIDGE_TOKEN=${bridge.token}`
+          ...Object.entries(agentSettings).map(([key, value]) => `${key}=${value}`)
         ], {
           stdio: ['ignore', 'pipe', 'pipe'],
           // Own process group so teardown can group-signal xcodebuild together
           // with the XCUITest runner it spawns, instead of leaking a session
           // that keeps the simulator/device busy.
           detached: true,
-          env: {
-            ...process.env,
-            ASTUR_AUT_BUNDLE_ID: bundleId,
-            ASTUR_AUT_LAUNCH: '1',
-            ASTUR_IOS_AGENT_BRIDGE_URL: endpoint,
-            ASTUR_IOS_AGENT_BRIDGE_TOKEN: bridge.token
-          }
+          env: { ...process.env, ...agentSettings }
         });
         trackIosAgentProcess(agentProcess);
         output.attach(agentProcess);
@@ -737,7 +742,9 @@ export class IosDriver implements PlatformDriver {
           xcodebuildOutput
         };
 
-        await terminateChildProcess(agentProcess);
+        // After SIGINT xcodebuild still writes the result bundle that holds
+        // the real failure. Killed sooner, the bundle cannot be opened.
+        await terminateChildProcess(agentProcess, { graceMs: IOS_AGENT_START_FAILURE_GRACE_MS });
         await bridge.close().catch(() => undefined);
 
         const unrecoverableRealDeviceFailure = device.kind === 'real' && (
@@ -810,9 +817,10 @@ export class IosDriver implements PlatformDriver {
         );
       }
 
+      const testLogs = join(derivedDataPath, 'Logs', 'Test');
       throw new AsturError(
         'IOS_XCTEST_AGENT_START_FAILED',
-        'Failed to build or start the iOS XCUITest native agent.',
+        `Failed to build or start the iOS XCUITest native agent. The xcodebuild test results are in ${testLogs}.`,
         {
           device,
           endpoint: lastFailure?.endpoint,
@@ -821,6 +829,7 @@ export class IosDriver implements PlatformDriver {
           scheme: config.scheme,
           launchTimeout,
           attempts,
+          testLogs,
           xcodebuildOutput: lastFailure?.xcodebuildOutput,
           cause: lastFailure?.error
         }
@@ -882,6 +891,14 @@ class IosSession implements PlatformSession {
     this.nativeAgent = nativeAgent?.client;
     this.nativeAgentBridge = nativeAgent?.bridge;
     this.nativeAgentProcess = nativeAgent?.process;
+
+    // When the XCUITest runner stops (a crash, or xcodebuild ending), nothing
+    // will answer again. Tell the bridge, so commands fail at once instead of
+    // each waiting out its timeout.
+    const bridge = this.nativeAgentBridge;
+    this.nativeAgentProcess?.once('exit', (code, signal) => {
+      bridge?.agentExited(`xcodebuild ended with ${formatExitStatus(code, signal)}`);
+    });
   }
 
   async close(): Promise<void> {
@@ -1249,12 +1266,24 @@ class IosSession implements PlatformSession {
     selector: ElementSelector,
     options: ElementWaitOptions = {}
   ): Promise<MobileElementSnapshot> {
+    const waitOptions = this.withDefaultElementWait(options);
     const command = await this.tryNativeCommand('element.wait', {
       selector,
-      options: this.withDefaultElementWait(options)
+      options: waitOptions
     });
     if (command.ok && command.result) {
       return command.result;
+    }
+
+    // The agent answered: it waited the full timeout and found nothing. That
+    // is a timeout, not a missing agent.
+    if (command.ok) {
+      const state = waitOptions.state ?? 'attached';
+      throw new TimeoutError(`Timed out waiting for ${formatSelector(selector)} to be ${state}`, {
+        selector,
+        state,
+        timeout: waitOptions.timeout
+      });
     }
 
     throw xctestRequired('waiting for iOS native UI elements');
@@ -1747,7 +1776,8 @@ class IosSession implements PlatformSession {
           `iOS native agent is unavailable while running ${method}.`,
           {
             method
-          }
+          },
+          { retryable: false }
         );
       }
 
@@ -1763,7 +1793,8 @@ class IosSession implements PlatformSession {
             endpoint: this.nativeAgent.endpoint,
             method,
             capabilities: this.nativeAgent.info.capabilities
-          }
+          },
+          { retryable: false }
         );
       }
 
@@ -1781,7 +1812,8 @@ class IosSession implements PlatformSession {
             endpoint: this.nativeAgent.endpoint,
             method,
             capabilities: this.nativeAgent.info.capabilities
-          }
+          },
+          { retryable: false }
         );
       }
 
@@ -1795,6 +1827,12 @@ class IosSession implements PlatformSession {
         result
       };
     } catch (error) {
+      // The runner is gone. Say so as it is: wrapping it as a failed command,
+      // or falling back, would hide why every later step fails too.
+      if (error instanceof AsturError && IOS_AGENT_GONE_CODES.has(error.code)) {
+        throw error;
+      }
+
       if (isAgentCommandUnsupported(error)) {
         this.unsupportedAgentMethods.add(method);
         if (allowsLegacyFallback(this.capabilities, 'unsupported')) {
@@ -1808,7 +1846,8 @@ class IosSession implements PlatformSession {
             endpoint: this.nativeAgent.endpoint,
             method,
             cause: error
-          }
+          },
+          { retryable: false }
         );
       }
 
@@ -2244,25 +2283,55 @@ function resolveDefaultIosAgentProject(): string {
   return sourceProject;
 }
 
-function iosAgentSourceStamp(projectPath: string): string {
+/**
+ * Names the DerivedData directory a build of the agent goes into, from the
+ * content of its sources. Timestamps would not do: npm gives every file in a
+ * package the same one, so an upgrade with a fixed agent looked unchanged.
+ */
+export function iosAgentSourceStamp(projectPath: string): string {
   const projectRoot = dirname(projectPath);
-  const candidates = [
-    'AsturAgent.swift',
-    'AsturAgentBridgeClient.swift',
-    'AsturAgentServer.swift',
-    'AsturAgentUITests.swift',
-    'AsturIOSAgent.xcodeproj/project.pbxproj'
-  ];
-  const latest = candidates.reduce((max, candidate) => {
+  const hash = createHash('sha256');
+  for (const source of IOS_AGENT_SOURCES) {
+    hash.update(`${source}\0`);
     try {
-      return Math.max(max, statSync(join(projectRoot, candidate)).mtimeMs);
+      hash.update(readFileSync(join(projectRoot, source)));
     } catch {
-      return max;
+      hash.update('missing');
     }
-  }, 0);
+    hash.update('\0');
+  }
 
-  return Math.max(1, Math.floor(latest)).toString(36);
+  return hash.digest('hex').slice(0, 16);
 }
+
+/**
+ * What the bundled agent is told when it starts, both as build settings
+ * (they end up in its Info.plist) and as environment variables.
+ */
+function bundledAgentBuildSettings(options: {
+  projectPath: string;
+  bundleId: string;
+  bridgeUrl: string;
+  bridgeToken: string;
+}): Record<string, string> {
+  return {
+    ASTUR_AUT_BUNDLE_ID: options.bundleId,
+    ASTUR_AUT_LAUNCH: '1',
+    ASTUR_IOS_AGENT_BRIDGE_URL: options.bridgeUrl,
+    ASTUR_IOS_AGENT_BRIDGE_TOKEN: options.bridgeToken,
+    // The agent reports this as its build: the sources it was compiled from.
+    ASTUR_AGENT_BUILD: iosAgentSourceStamp(options.projectPath).slice(0, 12)
+  };
+}
+
+const IOS_AGENT_SOURCES = [
+  'AsturAgent.swift',
+  'AsturAgentBridgeClient.swift',
+  'AsturAgentServer.swift',
+  'AsturAgentUITests.swift',
+  'AsturGeometry.swift',
+  'AsturIOSAgent.xcodeproj/project.pbxproj'
+];
 
 function pathSafeName(value: string): string {
   return value.replace(/[^a-zA-Z0-9._-]+/g, '-');
@@ -2400,13 +2469,16 @@ function waitForChildExit(
   });
 }
 
-async function terminateChildProcess(child: ChildProcess | undefined): Promise<void> {
+async function terminateChildProcess(
+  child: ChildProcess | undefined,
+  options: { graceMs?: number } = {}
+): Promise<void> {
   if (!child) {
     return;
   }
 
   signalChildProcess(child, 'SIGINT');
-  const gracefulExit = await waitForChildExit(child, 2_000).catch(() => ({ code: null, signal: null }));
+  const gracefulExit = await waitForChildExit(child, options.graceMs ?? 2_000).catch(() => ({ code: null, signal: null }));
   if (gracefulExit.code !== null || gracefulExit.signal !== null) {
     return;
   }
@@ -2564,6 +2636,9 @@ export function parseDevicectlDevices(output: string | DevicectlDevicesJson): De
   return (parsed.result?.devices ?? [])
     .filter((device) => device.hardwareProperties?.platform === 'iOS')
     .filter((device) => typeof device.hardwareProperties?.udid === 'string')
+    // Newer Xcode lists simulators here too. Older Xcode leaves reality out
+    // for real devices, so only an explicit other value rules one out.
+    .filter((device) => (device.hardwareProperties?.reality ?? 'physical') === 'physical')
     .map((device) => ({
       id: device.hardwareProperties!.udid!,
       name: device.deviceProperties?.name ?? device.hardwareProperties?.marketingName ?? 'iOS Device',
@@ -2574,6 +2649,16 @@ export function parseDevicectlDevices(output: string | DevicectlDevicesJson): De
       model: device.hardwareProperties?.marketingName,
       raw: device
     }));
+}
+
+/**
+ * Drops "real" devices that simctl knows as simulators. devicectl in newer
+ * Xcode lists booted simulators too, and listed first they won device
+ * selection, so a simulator was driven as a real device over the network.
+ */
+function withoutSimulators(realDevices: DeviceInfo[], simulators: DeviceInfo[]): DeviceInfo[] {
+  const simulatorIds = new Set(simulators.map((device) => device.id));
+  return realDevices.filter((device) => !simulatorIds.has(device.id));
 }
 
 function normalizeDevicectlDeviceState(device: DevicectlDeviceJson): DeviceInfo['state'] {
@@ -2637,10 +2722,22 @@ function normalizeAppleDeviceOsVersion(version: string | undefined): string | un
   return version?.split('(')[0]?.trim() || undefined;
 }
 
+/** How long a failed agent start gives xcodebuild to stop on its own and write its results. */
+const IOS_AGENT_START_FAILURE_GRACE_MS = 15_000;
+
+/** The bridge's answers when the XCUITest runner has stopped taking commands, or the session closed it. */
+const IOS_AGENT_GONE_CODES: ReadonlySet<string> = new Set([
+  'IOS_XCTEST_AGENT_EXITED',
+  'IOS_XCTEST_AGENT_UNRESPONSIVE',
+  'AGENT_DISCONNECTED'
+]);
+
 function xctestRequired(action: string): AsturError {
   return new AsturError(
     'XCTEST_AGENT_REQUIRED',
-    `Astur cannot complete ${action} without the iOS XCUITest agent. This is an iOS platform requirement, not an Appium requirement.`
+    `Astur cannot complete ${action} without the iOS XCUITest agent. This is an iOS platform requirement, not an Appium requirement.`,
+    undefined,
+    { retryable: false }
   );
 }
 
@@ -2790,3 +2887,9 @@ export function parseSimctlAppList(output: string, system: boolean): InstalledAp
 
   return apps.sort((a, b) => a.identifier.localeCompare(b.identifier));
 }
+
+/** Internals exercised directly by the unit tests. Not part of the public API. */
+export const __testing = {
+  bundledAgentBuildSettings,
+  terminateChildProcess
+};

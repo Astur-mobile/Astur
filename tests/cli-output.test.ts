@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { __testing, main } from '@astur-mobile/cli';
 import type { DeviceInfo } from '@astur-mobile/protocol';
 
@@ -94,6 +94,13 @@ describe('CLI platform-aware output', () => {
     expect(config).toContain("name: 'ios-simulator'");
     expect(config).toContain("platform: 'ios'");
     expect(config).toContain("bundleId: 'com.example.demo'");
+  });
+
+  it('only offers device targets that can run tests today', () => {
+    const { android, ios } = __testing.initTargetChoices;
+
+    expect(android.map((choice) => choice.value)).toEqual(['emulator', 'real']);
+    expect(ios.map((choice) => choice.value)).toEqual(['simulator', 'real']);
   });
 
   it('omits device kind when a concrete device id or simulator name is enough', () => {
@@ -246,6 +253,69 @@ describe('CLI platform-aware output', () => {
 
     expect(config.app).toEqual({ bundleId: 'com.astur.demo', path: undefined });
     expect(config.automation).toBeUndefined();
+  });
+
+  describe('iOS inspector session config (#36)', () => {
+    const simulator: DeviceInfo = { id: 'sim-1', name: 'iPhone 17', platform: 'ios', kind: 'simulator', state: 'booted' };
+    const args = { help: false, json: false, ui: true, launch: true, platform: 'ios' as const, deviceId: 'sim-1' };
+
+    beforeEach(() => {
+      for (const name of ['ASTUR_CODEGEN_APP_ID', 'ASTUR_IOS_BUNDLE_ID', 'ASTUR_AUT_BUNDLE_ID']) {
+        vi.stubEnv(name, undefined);
+      }
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it('pins the device kind, so a simulator is never driven as a real device', () => {
+      const config = __testing.buildCodegenConfig(simulator, args);
+
+      expect(config.device).toEqual({ id: 'sim-1', kind: 'simulator' });
+    });
+
+    it('reads the bundle id from the app passed with --app instead of using the demo app', () => {
+      const config = __testing.buildCodegenConfig(simulator, { ...args, appPath: '/builds/PlanGrid.app' });
+
+      expect(config.app).toEqual({ path: '/builds/PlanGrid.app', bundleId: undefined });
+    });
+
+    it('prefers the app passed with --app over a bundle id left in the environment', () => {
+      vi.stubEnv('ASTUR_IOS_BUNDLE_ID', 'com.astur.demo');
+
+      const config = __testing.buildCodegenConfig(simulator, { ...args, appPath: '/builds/PlanGrid.app' });
+
+      expect(config.app).toEqual({ path: '/builds/PlanGrid.app', bundleId: undefined });
+    });
+
+    it('keeps an explicit --app-id next to --app', () => {
+      const config = __testing.buildCodegenConfig(simulator, { ...args, appPath: '/builds/PlanGrid.app', appId: 'com.loupe.PlanGrid' });
+
+      expect(config.app).toEqual({ path: '/builds/PlanGrid.app', bundleId: 'com.loupe.PlanGrid' });
+    });
+
+    it('raises the agent start timeout with --launch-timeout', () => {
+      const parsed = __testing.parseCodegenArgs(['--simulator', '--launch-timeout', '180000']);
+      const config = __testing.buildCodegenConfig(simulator, parsed);
+
+      expect(parsed.launchTimeout).toBe(180_000);
+      expect(config.agent?.launchTimeout).toBe(180_000);
+    });
+
+    it.each(['0', '-5', 'soon', '1.5'])('rejects --launch-timeout %s', (value) => {
+      expect(() => __testing.parseCodegenArgs(['--launch-timeout', value])).toThrow(/--launch-timeout takes a whole number of milliseconds/);
+    });
+  });
+
+  it('passes --launch-timeout to an Android session too', () => {
+    const config = __testing.buildCodegenConfig(
+      { id: 'emulator-5554', name: 'Pixel 7', platform: 'android', kind: 'emulator', state: 'online' },
+      { help: false, json: false, ui: true, launch: true, platform: 'android', deviceId: 'emulator-5554', launchTimeout: 90_000 }
+    );
+
+    expect(config.agent).toEqual({ launchTimeout: 90_000 });
+    expect(config.device).toEqual({ id: 'emulator-5554' });
   });
 
   it('describes iOS real-device codegen preparation before the Inspector is ready', () => {
@@ -476,5 +546,27 @@ describe('CLI platform-aware output', () => {
 
     expect(html).toContain('<button class="code-tab active" data-lang="typescript">TypeScript</button>');
     expect(html).toContain('<button class="code-tab" data-lang="javascript">JavaScript</button>');
+  });
+
+  it('keeps a device name from closing the bootstrap script', () => {
+    // Device names are not ours to trust: an iPhone's name is whatever its
+    // owner typed, and a remote device's comes from the remote. The page puts
+    // the device in a <script>, where "</script>" would end it early and run
+    // whatever follows in a page that can drive the device.
+    const name = '</script><script>window.pwned = 1</script>\u2028\u2029';
+    const html = __testing.inspectorServer.buildInspectorHtml({
+      id: 'ABC',
+      name,
+      platform: 'ios',
+      kind: 'real',
+      state: 'online'
+    });
+
+    const bootstrap = html.match(/let currentDevice = ([^\n]*);\n/)?.[1];
+    expect(bootstrap).toBeDefined();
+    expect(bootstrap).not.toMatch(/<\/script/i);
+    expect(bootstrap).not.toMatch(/[\u2028\u2029]/);
+    // Still the same value once the browser parses it.
+    expect(JSON.parse(bootstrap!).name).toBe(name);
   });
 });
