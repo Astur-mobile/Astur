@@ -71,12 +71,10 @@ jobs:
           npm pack -w packages/astur-mobile --dry-run
           npm pack -w packages/create-astur --dry-run
 
-      # With a trusted publisher set up on npmjs.com for a package, npm publishes
-      # it over OIDC. Without one, npm falls back to NPM_TOKEN. See
-      # docs/publishing.md.
+      # Trusted publishing only: npm accepts this workflow's GitHub OIDC token for
+      # every package, so there is no npm token to store or renew. The packages
+      # are set to refuse token publishes. See docs/publishing.md.
       - name: Publish
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           # Disable errexit: publish() handles failures itself, and we must not
           # let a single non-zero `npm publish` (e.g. an already-published
