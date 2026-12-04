@@ -27,6 +27,10 @@ All notable changes to Astur are documented here. Versions follow the
 - **Android: a failed tap or fill is never repeated** by another route when the agent may
   already have sent input. A second tap or a second round of typing is worse than a failed step.
 - **Android: a wrong selector fails after one timeout, not two.**
+- **Android: a double tap is no longer counted as two single taps.** Each injected touch made
+  the system wait for the screen to settle, and right after a scroll that wait (100–350 ms on
+  an emulator) landed between the two taps. On Android 12 and later the agent now sends both
+  taps with the `input` command, which doesn't wait.
 - **Android: the agent is stopped when the test process exits** without closing the session
   (Ctrl+C, a crash, a closed terminal), instead of being left running on the device.
 - **Android Flutter: Astur runs the Flutter that built the APK.** With more than one Flutter
