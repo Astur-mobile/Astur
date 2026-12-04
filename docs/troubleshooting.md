@@ -167,8 +167,9 @@ Fix:
 - confirm the selected simulator is booted: `xcrun simctl list devices booted`
 - confirm the app bundle id is installed or provide `app.path` with `app.bundleId`
 - run the same command once more after a cold Xcode start; the reused DerivedData path makes the second startup faster
-- increase `agent.launchTimeout` only when the host is legitimately slow
+- increase `agent.launchTimeout` only when the host is legitimately slow (for `codegen`/`inspect`, pass `--launch-timeout <ms>`)
 - set `ASTUR_IOS_AGENT_START_ATTEMPTS=3` in unstable CI if simulator services occasionally fail to launch XCTest on the first attempt
+- the error names the folder holding xcodebuild's test results; open the `.xcresult` there in Xcode to see why the runner did not start
 
 ## iOS Real Device Needs Signing Team
 

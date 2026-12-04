@@ -3,6 +3,68 @@
 All notable changes to Astur are documented here. Versions follow the
 `@astur-mobile/*` + `astur-mobile` workspace release line.
 
+## Unreleased
+
+### Fixed
+
+- **iOS: the agent no longer crashes on elements with an infinite or huge frame**
+  ([#35](https://github.com/Astur-mobile/Astur/issues/35)). XCUITest reports such frames while
+  a screen loads or for elements it can't place. They used to trap in `Int(...)` and take the
+  runner down. They now report zero bounds and never count as visible.
+- **iOS: a simulator is no longer also listed as a real device**, and `--simulator` always
+  picks the simulator ([#36](https://github.com/Astur-mobile/Astur/issues/36)). Newer Xcode
+  lists booted simulators in `devicectl` too, and that entry won device selection.
+- **iOS: `inspect` / `codegen --app MyApp.app` launches that app** instead of the demo app
+  when `--app-id` is left out (#36).
+- **iOS: when the agent fails to start, the real error can be read** (#36). xcodebuild now
+  gets time to write its result bundle, and the error says where the test results are.
+- **iOS: once the XCUITest runner stops, commands fail straight away** with
+  `IOS_XCTEST_AGENT_EXITED` instead of each waiting out its timeout.
+- **iOS: upgrading the package rebuilds the agent.** The build was keyed on file timestamps,
+  which npm sets to the same value for every file, so the old build kept being used.
+- **iOS: the Xcode project in the package matches the development one**, including the build
+  step real devices need.
+- **Android: a failed tap or fill is never repeated** by another route when the agent may
+  already have sent input. A second tap or a second round of typing is worse than a failed step.
+- **Android: a wrong selector fails after one timeout, not two.**
+- **Android: the agent is stopped when the test process exits** without closing the session
+  (Ctrl+C, a crash, a closed terminal), instead of being left running on the device.
+- **Both platforms: an element that becomes actionable within the timeout is acted on**,
+  instead of failing on the first check.
+- **Waits and assertions stop at once on errors that can't clear up** (the agent is gone, a
+  locator that can never work), instead of polling until the timeout.
+- **Two workers can no longer end up on the same device after a crashed run.** Stale device
+  locks are reclaimed by one worker only, and a lock held by another user's live process is
+  left alone.
+- **Inspector: a device name can no longer inject script into the page.** A name containing
+  `</script>` (an iPhone's name is whatever its owner typed) ended the page's script early.
+- **An agent from another Astur version is refused** with `AGENT_PROTOCOL_MISMATCH`, instead
+  of failing later in odd ways.
+- **A failed assertion says what it found.** `toHaveValue`, `toHaveText` and the other value
+  matchers report the value the element had, or that nothing matched. They used to say only
+  `Timed out waiting for <selector>`, which reads the same for a missing element and for one
+  with the wrong value.
+
+### Added
+
+- **`--launch-timeout <ms>`** for `codegen` and `inspect`: how long to wait for the device
+  agent to start. The first iOS run builds the agent, which can take longer than the default
+  60 seconds on a slow machine.
+
+### Changed
+
+- **Node.js 22 or newer** is required. 18 and 20 are end-of-life.
+- **Screenshot comparison uses pixelmatch 8**, which compares colours in OKLab. Diff counts
+  can change slightly: fewer false positives, and it catches changes the old metric missed.
+  Re-check tests that rely on an exact diff count.
+- **The Android agent is built with AGP 9.5, Kotlin 2.5 and UiAutomator 2.4.1.**
+- **`astur init` no longer offers BrowserStack.** It generated a config that couldn't run.
+  Cloud devices come back once there is a driver for them. A `device.cloud` entry still fails
+  with `CLOUD_PROVIDER_NOT_IMPLEMENTED`.
+- **The agents report the build they were made from**, a fingerprint of their sources,
+  instead of a fixed `0.1.0-alpha.0` that never changed.
+- Dependencies updated to their latest versions. This clears all open security advisories.
+
 ## 0.7.1-beta
 
 Documentation and package pages only; no runtime changes.

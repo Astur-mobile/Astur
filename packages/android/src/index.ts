@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream, existsSync, readdirSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
-import type { ChildProcess } from 'node:child_process';
+import { spawnSync, type ChildProcess } from 'node:child_process';
 import { get as httpGet, request as httpRequest } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
@@ -65,6 +65,7 @@ import {
   browserUnsupported,
   defaultBrowserId,
   preparePointerTargetForKeyboard,
+  TimeoutError,
   waitFor,
   CdpWebEvaluator,
   type BrowserCapabilities,
@@ -110,6 +111,47 @@ interface AndroidNativeAgentRuntime {
   packageName?: string;
   testPackage?: string;
   process?: ChildProcess;
+}
+
+/**
+ * Agents this process started and has not stopped yet. The instrumentation
+ * runs on the device, not here: when the test process dies without closing
+ * its session (an uncaught error, process.exit, the terminal closing), the
+ * agent keeps running there and keeps answering on its port until the next
+ * Astur session clears it. Sessions leave this set when they close.
+ */
+const runningAndroidAgents = new Map<AndroidNativeAgentRuntime, { adbPath: string; deviceId: string }>();
+let androidAgentExitHandlerInstalled = false;
+
+function stopOnExit(runtime: AndroidNativeAgentRuntime, adbPath: string, deviceId: string): void {
+  runningAndroidAgents.set(runtime, { adbPath, deviceId });
+  if (androidAgentExitHandlerInstalled) {
+    return;
+  }
+  androidAgentExitHandlerInstalled = true;
+
+  // Only synchronous work runs on 'exit', hence spawnSync. Closing the
+  // terminal sends SIGHUP, which skips 'exit' unless handled, as on iOS.
+  process.once('exit', stopAndroidAgentsLeftRunning);
+  process.once('SIGHUP', () => {
+    stopAndroidAgentsLeftRunning();
+    process.exit(129);
+  });
+}
+
+function stopAndroidAgentsLeftRunning(): void {
+  for (const [runtime, { adbPath, deviceId }] of runningAndroidAgents) {
+    runtime.process?.kill('SIGKILL');
+    const commands = [
+      runtime.testPackage && ['shell', 'am', 'force-stop', runtime.testPackage],
+      runtime.packageName && ['shell', 'am', 'force-stop', runtime.packageName],
+      runtime.hostPort && ['forward', '--remove', `tcp:${runtime.hostPort}`]
+    ].filter((args): args is string[] => Array.isArray(args));
+    for (const args of commands) {
+      spawnSync(adbPath, ['-s', deviceId, ...args], { stdio: 'ignore', timeout: 3_000 });
+    }
+  }
+  runningAndroidAgents.clear();
 }
 
 interface FlutterRuntime {
@@ -289,7 +331,7 @@ export class AndroidDriver implements PlatformDriver {
     if (resolvedCapabilities.device.cloud) {
       throw new AsturError(
         'CLOUD_PROVIDER_NOT_IMPLEMENTED',
-        'BrowserStack execution is scaffolded by Astur init, but the cloud driver is not implemented in this alpha. Use a local Android emulator or real device for now.',
+        'Cloud devices (device.cloud) are not supported yet. Use a local Android emulator or a real device.',
         { cloud: resolvedCapabilities.device.cloud }
       );
     }
@@ -493,13 +535,15 @@ export class AndroidDriver implements PlatformDriver {
 
       const client = await waitForAndroidAgent(endpoint, capabilities, token);
 
-      return {
+      const runtime: AndroidNativeAgentRuntime = {
         client,
         hostPort,
         packageName: config.packageName,
         testPackage: config.testPackage,
         process: agentProcess
       };
+      stopOnExit(runtime, this.adbPath, device.id);
+      return runtime;
     } catch (error) {
       agentProcess?.kill('SIGINT');
       await adb(['forward', '--remove', `tcp:${hostPort}`]).catch(() => undefined);
@@ -823,6 +867,10 @@ class AndroidSession implements PlatformSession {
       [...this.forwardedWebViewPorts].map((port) => this.adb(['forward', '--remove', `tcp:${port}`]).catch(() => undefined))
     );
     this.forwardedWebViewPorts.clear();
+
+    if (this.nativeAgentRuntime) {
+      runningAndroidAgents.delete(this.nativeAgentRuntime);
+    }
 
     if (this.nativeAgentRuntime?.hostPort) {
       await this.adb(['forward', '--remove', `tcp:${this.nativeAgentRuntime.hostPort}`]).catch(() => undefined);
@@ -1185,6 +1233,18 @@ class AndroidSession implements PlatformSession {
       if (command.ok && command.result) {
         return command.result;
       }
+
+      // The agent has already waited the full timeout and found nothing.
+      // Polling again on the host would double how long a wrong selector takes
+      // to fail, and could not see anything the agent did not.
+      if (command.ok && state !== 'hidden') {
+        const timeout = options.timeout ?? this.capabilities.timeout;
+        throw new TimeoutError(`Timed out waiting for ${formatSelector(selector)} to be ${state}`, {
+          selector,
+          state,
+          timeout
+        });
+      }
     }
 
     return waitFor(
@@ -1300,6 +1360,13 @@ class AndroidSession implements PlatformSession {
       const command = await this.tryNativeElementAction('element.fill', { selector, value, options });
       if (command.ok) {
         return;
+      }
+
+      // The fallback below types through `adb shell input`, which is the
+      // legacy path, not the agent. A failed agent fill may only take it when
+      // the policy allows legacy fallback.
+      if (command.failure && !allowsLegacyFallback(this.capabilities, 'failure')) {
+        throw agentCommandFailed(this.nativeAgent?.endpoint, 'element.fill', command.failure);
       }
     }
 
@@ -2054,39 +2121,50 @@ class AndroidSession implements PlatformSession {
   }
 
   /**
-   * Runs an agent element *action*, treating a command failure as "fall back to
-   * coordinates" rather than as fatal.
+   * Runs an agent element *action*. When it fails, the caller may retry it by
+   * resolving the element and acting on its centre, but only when that cannot
+   * do the action twice or contradict the agent.
    *
-   * Deliberately a different policy from {@link tryNativeCommand}. When a READ
-   * fails (tree.get, element.find) there is no equivalent and the error must
-   * surface. An ACTION always has one: resolve the element and tap its centre.
-   * UiObject2 routinely refuses to act on a node that is present and correct —
-   * a Text inside a Pressable is not itself clickable — and that must not fail
-   * a test when tapping the same pixels would have worked. The fallback still
-   * goes through the agent's gesture commands, so this is not a legacy path.
-   *
-   * Only an explicit refusal from the agent qualifies. A lost response surfaces
-   * as ANDROID_AGENT_OUTCOME_UNKNOWN and propagates: the action may already
-   * have happened, and tapping the same pixels again would repeat it.
+   * - The agent says it sent no input (`executed: false`): retrying is safe.
+   *   `failure` is set on the result so the caller knows this is a retry of a
+   *   failed agent action rather than a session without an agent.
+   * - The agent waited for the element and gave a final answer (not found,
+   *   disabled, ...): that answer is the result. Re-waiting on the host would
+   *   double the time a wrong selector takes to fail, and tapping by
+   *   coordinates would ignore the actionability check.
+   * - Anything else may already have reached the app, so it is reported, not
+   *   repeated. {@link tryNativeCommand} already throws for those.
    */
   private async tryNativeElementAction<M extends NativeAgentMethod>(
     method: M,
     params?: NativeAgentCommandParams<M>
-  ): Promise<{ ok: boolean }> {
+  ): Promise<{ ok: true } | { ok: false; failure?: AsturError }> {
+    let failure: AsturError | undefined;
     try {
-      return await this.tryNativeCommand(method, params);
-    } catch (error) {
-      if (error instanceof AsturError && error.code === 'ANDROID_AGENT_COMMAND_FAILED') {
-        return { ok: false };
+      const command = await this.tryNativeCommand(method, params);
+      if (command.ok || !command.failure) {
+        return command.ok ? { ok: true } : { ok: false };
       }
-      throw error;
+      failure = command.failure;
+    } catch (error) {
+      const cause = agentErrorCause(error);
+      if (!(error instanceof AsturError) || error.code !== 'ANDROID_AGENT_COMMAND_FAILED' || !cause || !agentSentNoInput(cause)) {
+        throw error;
+      }
+      failure = cause;
     }
+
+    if (FINAL_ELEMENT_ACTION_CODES.has(failure.code)) {
+      throw agentCommandFailed(this.nativeAgent?.endpoint, method, failure);
+    }
+
+    return { ok: false, failure };
   }
 
   private async tryNativeCommand<M extends NativeAgentMethod>(
     method: M,
     params?: NativeAgentCommandParams<M>
-  ): Promise<{ ok: true; result: NativeAgentCommandResponse<M> } | { ok: false }> {
+  ): Promise<{ ok: true; result: NativeAgentCommandResponse<M> } | { ok: false; failure?: AsturError }> {
     if (!this.nativeAgent) {
       return { ok: false };
     }
@@ -2100,7 +2178,8 @@ class AndroidSession implements PlatformSession {
             endpoint: this.nativeAgent.endpoint,
             method,
             capabilities: this.nativeAgent.info.capabilities
-          }
+          },
+          { retryable: false }
         );
       }
 
@@ -2118,7 +2197,8 @@ class AndroidSession implements PlatformSession {
             endpoint: this.nativeAgent.endpoint,
             method,
             capabilities: this.nativeAgent.info.capabilities
-          }
+          },
+          { retryable: false }
         );
       }
 
@@ -2145,7 +2225,8 @@ class AndroidSession implements PlatformSession {
             endpoint: this.nativeAgent.endpoint,
             method,
             cause: error
-          }
+          },
+          { retryable: false }
         );
       }
 
@@ -2160,24 +2241,25 @@ class AndroidSession implements PlatformSession {
             endpoint: this.nativeAgent.endpoint,
             method,
             cause: error
-          }
+          },
+          // A spent deadline is the only refusal a fresh attempt can get past.
+          { retryable: (error as AsturError).code === 'DEADLINE_EXCEEDED' }
         );
       }
 
       if (isAgentCommandFailure(error)) {
-        if (allowsLegacyFallback(this.capabilities, 'failure')) {
-          return { ok: false };
+        // An action that failed after it may have sent input is never done
+        // again, by any route: a second tap or a second round of typing is
+        // worse than a failed step.
+        if (!READ_ONLY_AGENT_METHODS.has(method) && !agentSentNoInput(error as AsturError)) {
+          throw agentCommandFailed(this.nativeAgent.endpoint, method, error as AsturError, { mayHaveActed: true });
         }
 
-        throw new AsturError(
-          'ANDROID_AGENT_COMMAND_FAILED',
-          `Android native agent command ${method} failed.`,
-          {
-            endpoint: this.nativeAgent.endpoint,
-            method,
-            cause: error
-          }
-        );
+        if (allowsLegacyFallback(this.capabilities, 'failure')) {
+          return { ok: false, failure: error as AsturError };
+        }
+
+        throw agentCommandFailed(this.nativeAgent.endpoint, method, error as AsturError);
       }
 
       // No clean answer came back: the request may or may not have run on the
@@ -2198,7 +2280,8 @@ class AndroidSession implements PlatformSession {
             endpoint,
             method,
             cause: error
-          }
+          },
+          { retryable: false }
         );
       }
 
@@ -3006,9 +3089,76 @@ function isAgentCommandUnsupported(error: unknown): boolean {
   return error.code === 'NOT_IMPLEMENTED' || error.code === 'UNKNOWN_COMMAND';
 }
 
+/**
+ * The agent turned the request away before running it (bad token, malformed
+ * request, the host's budget already spent). Any other route would be refused
+ * for the same reason, so none is tried.
+ */
+const AGENT_REFUSAL_CODES: ReadonlySet<string> = new Set(['UNAUTHORIZED', 'BAD_REQUEST', 'DEADLINE_EXCEEDED']);
+
+/**
+ * Answers the agent gives about the element itself, after waiting for it
+ * within the action's timeout. They are the result of the action: acting on
+ * the element some other way would wait again for nothing, or act on an
+ * element the agent found was not actionable. None of them is reached after
+ * input was sent.
+ */
+const FINAL_ELEMENT_ACTION_CODES: ReadonlySet<string> = new Set([
+  'ELEMENT_NOT_FOUND',
+  'ELEMENT_NOT_VISIBLE',
+  'ELEMENT_DISABLED',
+  'ELEMENT_UNSTABLE',
+  'ELEMENT_NOT_HITTABLE',
+  'INVALID_SELECTOR',
+  'INVALID_PARAMS'
+]);
+
 function isAgentRefusedBeforeRunning(error: unknown): boolean {
   return error instanceof AsturError
-    && (error.details as { executed?: boolean } | undefined)?.executed === false;
+    && agentExecuted(error) === false
+    && AGENT_REFUSAL_CODES.has(error.code);
+}
+
+function agentExecuted(error: AsturError): boolean | undefined {
+  return (error.details as { executed?: boolean } | undefined)?.executed;
+}
+
+/**
+ * Whether the agent's failure guarantees nothing reached the app. Agents built
+ * before `executed` was reported leave it out; for those only the final element
+ * answers, which come before any input, count.
+ */
+function agentSentNoInput(error: AsturError): boolean {
+  return agentExecuted(error) === false || FINAL_ELEMENT_ACTION_CODES.has(error.code);
+}
+
+function agentErrorCause(error: unknown): AsturError | undefined {
+  const cause = error instanceof AsturError
+    ? (error.details as { cause?: unknown } | undefined)?.cause
+    : undefined;
+  return cause instanceof AsturError ? cause : undefined;
+}
+
+function agentCommandFailed(
+  endpoint: string | undefined,
+  method: NativeAgentMethod,
+  cause: AsturError,
+  options: { mayHaveActed?: boolean } = {}
+): AsturError {
+  const reason = `${cause.code}: ${cause.message}`;
+  return new AsturError(
+    'ANDROID_AGENT_COMMAND_FAILED',
+    options.mayHaveActed
+      ? `Android native agent command ${method} failed (${reason}) after it may already have reached the app, so Astur does not repeat it.`
+      : `Android native agent command ${method} failed: ${reason}`,
+    {
+      endpoint,
+      method,
+      executed: agentExecuted(cause),
+      cause
+    },
+    { retryable: !options.mayHaveActed }
+  );
 }
 
 function isAgentCommandFailure(error: unknown): boolean {
@@ -3040,3 +3190,8 @@ function allowsLegacyFallback(
       return true;
   }
 }
+
+/** Internals exercised directly by the unit tests. Not part of the public API. */
+export const __testing = {
+  stopAndroidAgentsLeftRunning
+};

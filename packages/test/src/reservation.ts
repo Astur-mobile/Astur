@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { WorkerInfo } from '@playwright/test';
@@ -97,18 +97,8 @@ async function tryAcquireDeviceReservation(astur: AsturConfig, workerInfo: Worke
 
   await mkdir(root, { recursive: true });
 
-  try {
-    await mkdir(lockDir);
-  } catch (error) {
-    if (!isAlreadyExistsError(error)) {
-      throw error;
-    }
-
-    const owner = await readReservationOwner(ownerPath);
-    if (owner?.pid && !isProcessAlive(owner.pid)) {
-      await rm(lockDir, { recursive: true, force: true });
-      await mkdir(lockDir);
-    } else {
+  if (!await makeDirectory(lockDir)) {
+    if (!await isStaleLock(lockDir, ownerPath) || !await reclaimStaleLock(lockDir, ownerPath)) {
       return undefined;
     }
   }
@@ -125,6 +115,75 @@ async function tryAcquireDeviceReservation(astur: AsturConfig, workerInfo: Worke
     await rm(lockDir, { recursive: true, force: true });
   };
 }
+
+/**
+ * A lock is stale when its owner has exited, or when it never named an owner
+ * and is too old to still be in the middle of writing one.
+ */
+async function isStaleLock(lockDir: string, ownerPath: string): Promise<boolean> {
+  const owner = await readReservationOwner(ownerPath);
+  if (owner?.pid) {
+    return !isProcessAlive(owner.pid);
+  }
+
+  return olderThan(lockDir, OWNERLESS_LOCK_STALE_MS);
+}
+
+/**
+ * Removes a stale lock and takes it, for one worker only. Workers start
+ * together after a crashed run, so several can find the same stale lock;
+ * without the reclaim lock each removed it in turn, and a late one removed the
+ * lock another had just taken, leaving two workers on one device.
+ */
+async function reclaimStaleLock(lockDir: string, ownerPath: string): Promise<boolean> {
+  const reclaimDir = `${lockDir}.reclaim`;
+  if (!await makeDirectory(reclaimDir)) {
+    // A reclaim lock this old belongs to a worker that died mid-reclaim.
+    if (!await olderThan(reclaimDir, OWNERLESS_LOCK_STALE_MS)) {
+      return false;
+    }
+    await rm(reclaimDir, { recursive: true, force: true });
+    if (!await makeDirectory(reclaimDir)) {
+      return false;
+    }
+  }
+
+  try {
+    // Checked again under the reclaim lock: another worker may have reclaimed
+    // and taken the device since this one looked.
+    if (await isStaleLock(lockDir, ownerPath)) {
+      await rm(lockDir, { recursive: true, force: true });
+    }
+
+    return await makeDirectory(lockDir);
+  } finally {
+    await rm(reclaimDir, { recursive: true, force: true });
+  }
+}
+
+/** Creates a directory, or returns false when it already exists. */
+async function makeDirectory(path: string): Promise<boolean> {
+  try {
+    await mkdir(path);
+    return true;
+  } catch (error) {
+    if (isAlreadyExistsError(error)) {
+      return false;
+    }
+    throw error;
+  }
+}
+
+async function olderThan(path: string, ageMs: number): Promise<boolean> {
+  try {
+    return Date.now() - (await stat(path)).mtimeMs > ageMs;
+  } catch {
+    return false;
+  }
+}
+
+/** A worker writes its owner file right after creating the lock; this is far longer. */
+const OWNERLESS_LOCK_STALE_MS = 30_000;
 
 async function deviceReservationCandidates(
   astur: AsturConfig,
@@ -221,7 +280,8 @@ function isProcessAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    // EPERM: the process exists but belongs to another user.
+    return typeof error === 'object' && error !== null && 'code' in error && error.code === 'EPERM';
   }
 }

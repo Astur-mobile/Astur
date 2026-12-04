@@ -40,6 +40,9 @@
     "inspector"
   ],
   "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22"
+  },
   "author": "Amr Salem",
   "type": "module",
   "main": "./dist/index.js",
@@ -68,8 +71,10 @@
     "@astur-mobile/core": "0.7.1-beta",
     "@astur-mobile/ios": "0.7.1-beta",
     "@astur-mobile/protocol": "0.7.1-beta",
-    "@types/ws": "^8.18.1",
-    "ws": "^8.21.0"
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.2"
   },
   "repository": {
     "type": "git",

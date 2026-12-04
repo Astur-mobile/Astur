@@ -171,7 +171,8 @@ Solución:
 - confirma que el simulador elegido está arrancado: `xcrun simctl list devices booted`
 - confirma que el bundle id de la app está instalado, o indica `app.path` junto con `app.bundleId`
 - vuelve a ejecutar el mismo comando una vez más tras un arranque en frío de Xcode; reutilizar la ruta de DerivedData hace más rápido el segundo intento
-- aumenta `agent.launchTimeout` solo cuando el equipo sea legítimamente lento
+- aumenta `agent.launchTimeout` solo cuando el equipo sea legítimamente lento (en `codegen`/`inspect`, pasa `--launch-timeout <ms>`)
+- el error indica la carpeta con los resultados de prueba de xcodebuild; abre allí el `.xcresult` en Xcode para ver por qué no arrancó el runner
 - define `ASTUR_IOS_AGENT_START_ATTEMPTS=3` en entornos de CI inestables, si a veces los servicios del simulador no consiguen lanzar XCTest al primer intento
 
 ## El dispositivo iOS real necesita equipo de firma

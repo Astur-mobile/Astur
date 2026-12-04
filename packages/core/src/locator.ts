@@ -13,7 +13,7 @@ import type {
   SwipeGesture,
   TapOptions
 } from '@astur-mobile/protocol';
-import { AsturError } from './errors.js';
+import { AsturError, isRetryableError } from './errors.js';
 import { cropPng, maskPng, pngSize, screenshotScale, toPixelRect, type ImageSize } from './image.js';
 import { preparePointerTargetForKeyboard } from './keyboard.js';
 import type { PlatformSession } from './session.js';
@@ -557,7 +557,11 @@ export class MobileLocator {
     try {
       await this.waitForVisible(options);
       return true;
-    } catch {
+    } catch (error) {
+      // "Not visible" is only a fair answer when the device could be read.
+      if (!isRetryableError(error)) {
+        throw error;
+      }
       return false;
     }
   }
@@ -566,7 +570,11 @@ export class MobileLocator {
     try {
       await this.waitForHidden(options);
       return true;
-    } catch {
+    } catch (error) {
+      // "Not hidden" is only a fair answer when the device could be read.
+      if (!isRetryableError(error)) {
+        throw error;
+      }
       return false;
     }
   }
@@ -909,12 +917,16 @@ export function matches(element: MobileElementSnapshot, selector: ElementSelecto
     case 'xpath':
       throw new AsturError(
         'UNSUPPORTED_LOCATOR',
-        'XPath is reserved and not implemented. For cases by.label/by.id/by.text/by.type/by.role cannot express, use by.native({ ios, android }) instead.'
+        'XPath is reserved and not implemented. For cases by.label/by.id/by.text/by.type/by.role cannot express, use by.native({ ios, android }) instead.',
+        undefined,
+        { retryable: false }
       );
     case 'native':
       throw new AsturError(
         'NATIVE_SELECTOR_REQUIRES_AGENT',
-        'by.native() selectors resolve on the native agent and cannot be matched against a cached UI-tree snapshot. Use agent.mode: "required" (recommended), or ensure a native agent is connected in "auto" mode.'
+        'by.native() selectors resolve on the native agent and cannot be matched against a cached UI-tree snapshot. Use agent.mode: "required" (recommended), or ensure a native agent is connected in "auto" mode.',
+        undefined,
+        { retryable: false }
       );
   }
 }

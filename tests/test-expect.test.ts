@@ -216,6 +216,33 @@ describe('negated assertions', () => {
     await asturExpect(title).not.toBeVisible(wait);
   });
 
+  it('.not gives up at once when the agent is gone, instead of polling to the deadline', async () => {
+    const session = createSession();
+    session.getTree = vi.fn(async () => {
+      throw new AsturError('IOS_XCTEST_AGENT_EXITED', 'the XCUITest agent exited', undefined, { retryable: false });
+    });
+    const title = new MobileLocator(session, by.text('Welcome'));
+    const startedAt = Date.now();
+
+    await asturExpect(asturExpect(title).not.toBeVisible({ timeout: 2_000, interval: 10 })).rejects.toThrow(/agent exited/);
+
+    asturExpect(vi.mocked(session.getTree).mock.calls).toHaveLength(1);
+    asturExpect(Date.now() - startedAt).toBeLessThan(500);
+  });
+
+  it('toBeVisible gives up at once when the agent is gone', async () => {
+    const session = createSession();
+    session.getTree = vi.fn(async () => {
+      throw new AsturError('IOS_XCTEST_AGENT_EXITED', 'the XCUITest agent exited', undefined, { retryable: false });
+    });
+    const title = new MobileLocator(session, by.text('Welcome'));
+    const startedAt = Date.now();
+
+    await asturExpect(asturExpect(title).toBeVisible({ timeout: 2_000, interval: 10 })).rejects.toThrow(/agent exited/);
+
+    asturExpect(Date.now() - startedAt).toBeLessThan(500);
+  });
+
   it('.not on a Playwright locator fails when the page cannot be read', async () => {
     const locator = {
       waitFor: vi.fn(async () => {
@@ -300,3 +327,33 @@ function createSession(snapshot: MobileElementSnapshot = tree): PlatformSession 
     openWeb: vi.fn()
   };
 }
+
+describe('assertion failure messages', () => {
+  const wait = { timeout: 50, interval: 1 };
+
+  it('toHaveValue says which value the element had', async () => {
+    const title = new MobileLocator(createSession(), by.text('Welcome'));
+
+    await asturExpect(asturExpect(title).toHaveValue('Welcome back', wait))
+      .rejects.toThrow(/to have value "Welcome back"\.\s+Received value: "Welcome"/);
+  });
+
+  it('toHaveText says when no element matched at all', async () => {
+    const session = createSession({ ...tree, children: [] });
+    const title = new MobileLocator(session, by.text('Welcome'));
+
+    await asturExpect(asturExpect(title).toHaveText('Welcome', wait))
+      .rejects.toThrow(/to have text "Welcome"\.\s+No element matched/);
+  });
+
+  it('keeps the reason when the device could not be read', async () => {
+    const session = createSession();
+    session.getTree = vi.fn(async () => {
+      throw new AsturError('IOS_XCTEST_AGENT_EXITED', 'the XCUITest agent exited', undefined, { retryable: false });
+    });
+    const title = new MobileLocator(session, by.text('Welcome'));
+
+    await asturExpect(asturExpect(title).toHaveValue('Welcome', wait))
+      .rejects.toThrow(/to have value "Welcome"\.[\s\S]*agent exited/);
+  });
+});
