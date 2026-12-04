@@ -29,7 +29,7 @@
   "devDependencies": {
     "@playwright/test": "^1.65.2",
     "@types/node": "^26.1.1",
-    "@vitest/coverage-v8": "^4.1.12",
+    "@vitest/coverage-v8": "^5.1.2",
     "astur-mobile": "0.7.1-beta",
     "create-astur": "0.7.1-beta",
     "typescript": "^6.0.3",
