@@ -1,6 +1,6 @@
 {
   "name": "@astur-mobile/protocol",
-  "version": "0.7.1-beta",
+  "version": "0.8.0-beta",
   "description": "Shared selectors, commands and types for Astur, Playwright-style mobile testing for Android and iOS.",
   "keywords": [
     "astur",

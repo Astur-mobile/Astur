@@ -3,7 +3,7 @@
 All notable changes to Astur are documented here. Versions follow the
 `@astur-mobile/*` + `astur-mobile` workspace release line.
 
-## Unreleased
+## 0.8.0-beta
 
 ### Fixed
 
@@ -12,8 +12,11 @@ All notable changes to Astur are documented here. Versions follow the
   a screen loads or for elements it can't place. They used to trap in `Int(...)` and take the
   runner down. They now report zero bounds and never count as visible.
 - **iOS: a simulator is no longer also listed as a real device**, and `--simulator` always
-  picks the simulator ([#36](https://github.com/Astur-mobile/Astur/issues/36)). Newer Xcode
-  lists booted simulators in `devicectl` too, and that entry won device selection.
+  picks the simulator ([#36](https://github.com/Astur-mobile/Astur/issues/36)). Xcode 27
+  lists booted simulators in `devicectl` too, and that entry won device selection. The
+  simulator was then set up as a real iPhone: its agent called back over the Mac's network
+  address instead of `127.0.0.1`, so behind a VPN or firewall it never connected and failed
+  with `IOS_XCTEST_AGENT_START_FAILED`.
 - **iOS: `inspect` / `codegen --app MyApp.app` launches that app** instead of the demo app
   when `--app-id` is left out (#36).
 - **iOS: when the agent fails to start, the real error can be read** (#36). xcodebuild now
