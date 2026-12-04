@@ -1,8 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
 import { AsturError } from '@astur-mobile/core';
+import { flutterApkMismatch, packagesNeedResolving, resolveFlutterPath } from './sdk.js';
 
 /**
  * Manages the `flutter run` process that backs a Flutter Android session.
@@ -33,8 +31,8 @@ const VM_URI_PATTERN = /A Dart VM Service[^\n]*available at:\s*(http:\/\/127\.0\
  * captured output for the underlying `adb install` failure, which `flutter`
  * otherwise hides behind a generic "Error launching application".
  */
-function describeRunExit(code: number | null, signal: NodeJS.Signals | null, tail: string): string {
-  const base = `'flutter run' exited before the app exposed its Dart VM service (code ${code ?? signal}).`;
+function describeRunExit(code: number | null, signal: NodeJS.Signals | null, tail: string, flutterPath: string): string {
+  const base = `'flutter run' exited before the app exposed its Dart VM service (code ${code ?? signal}). Astur ran ${flutterPath}.`;
   const withOutput = (message: string): string => {
     const excerpt = tail.trim();
     return excerpt ? `${message}\n\nFlutter output tail:\n${excerpt}` : message;
@@ -53,31 +51,22 @@ function describeRunExit(code: number | null, signal: NodeJS.Signals | null, tai
   if (installFailure) {
     return withOutput(`${base} The app failed to install (${installFailure[0]}).`);
   }
+  if (/\.dart:\d+:\d+: Error: /.test(tail)) {
+    return withOutput(`${base} The app's Dart code didn't compile with this Flutter SDK.`);
+  }
   return withOutput(`${base} This usually means the install or launch failed — check the device has free storage and the APK is a debug build.`);
 }
 
-export function resolveFlutterPath(explicit?: string): string {
-  const home = homedir();
-  const candidates = [
-    explicit,
-    process.env.ASTUR_FLUTTER_PATH,
-    process.env.FLUTTER_ROOT ? join(process.env.FLUTTER_ROOT, 'bin', 'flutter') : undefined,
-    // Common install locations, so the tool usually works without ASTUR_FLUTTER_PATH
-    // even when `flutter` isn't on the (often minimal) PATH of an npm-script shell.
-    join(home, 'development', 'flutter', 'bin', 'flutter'),
-    join(home, 'flutter', 'bin', 'flutter'),
-    join(home, 'fvm', 'default', 'bin', 'flutter'),
-    '/opt/homebrew/bin/flutter',
-    '/usr/local/bin/flutter'
-  ].filter((value): value is string => Boolean(value));
-
-  for (const candidate of candidates) {
-    if (existsSync(candidate)) {
-      return candidate;
-    }
-  }
-  // Last resort: rely on PATH resolution (start() reports a clear error if missing).
-  return 'flutter';
+function launchFailure(command: string, flutterPath: string, err: NodeJS.ErrnoException): AsturError {
+  const hint =
+    err.code === 'ENOENT'
+      ? ` Could not find the Flutter tool at '${flutterPath}'. Install Flutter and add it to PATH, or set ASTUR_FLUTTER_PATH to the flutter binary.`
+      : '';
+  return new AsturError('FLUTTER_LAUNCH_FAILED', `Failed to launch '${command}'.${hint}`, {
+    flutterPath,
+    code: err.code,
+    cause: err.message
+  });
 }
 
 export class FlutterProcess {
@@ -92,7 +81,7 @@ export class FlutterProcess {
       projectPath: options.projectPath,
       apkPath: options.apkPath,
       deviceId: options.deviceId,
-      flutterPath: resolveFlutterPath(options.flutterPath),
+      flutterPath: resolveFlutterPath(options.flutterPath, options.apkPath),
       launchTimeoutMs: options.launchTimeoutMs ?? 180_000,
       restartTimeoutMs: options.restartTimeoutMs ?? 60_000
     };
@@ -103,6 +92,15 @@ export class FlutterProcess {
     if (this.vmWsUrl) {
       return this.vmWsUrl;
     }
+
+    const { flutterPath, apkPath } = this.options;
+    // Checked before anything runs: with the wrong SDK the app starts, but
+    // every read of its widget tree fails, after a long wait.
+    const mismatch = flutterApkMismatch(flutterPath, apkPath);
+    if (mismatch) {
+      throw new AsturError('FLUTTER_SDK_MISMATCH', mismatch, { flutterPath, apkPath });
+    }
+    await this.resolvePackages();
 
     const args = [
       'run',
@@ -121,17 +119,7 @@ export class FlutterProcess {
     // instead of an unhandled 'error' event that crashes the process.
     const spawnFailure = new Promise<never>((_, reject) => {
       child.once('error', (err: NodeJS.ErrnoException) => {
-        const hint =
-          err.code === 'ENOENT'
-            ? ` Could not find the Flutter tool at '${this.options.flutterPath}'. Install Flutter and add it to PATH, or set ASTUR_FLUTTER_PATH to the flutter binary.`
-            : '';
-        reject(
-          new AsturError('FLUTTER_LAUNCH_FAILED', `Failed to launch 'flutter run'.${hint}`, {
-            flutterPath: this.options.flutterPath,
-            code: err.code,
-            cause: err.message
-          })
-        );
+        reject(launchFailure('flutter run', flutterPath, err));
       });
       // If `flutter run` exits before the VM service appears (e.g. a failed
       // install — insufficient storage, signature mismatch), fail fast with the
@@ -140,7 +128,7 @@ export class FlutterProcess {
       child.once('exit', (code, signal) => {
         const tail = this.stdoutBuffer.slice(-1500);
         reject(
-          new AsturError('FLUTTER_RUN_EXITED', describeRunExit(code, signal, tail), { code, signal, tail })
+          new AsturError('FLUTTER_RUN_EXITED', describeRunExit(code, signal, tail, flutterPath), { code, signal, tail, flutterPath })
         );
       });
     });
@@ -171,6 +159,54 @@ export class FlutterProcess {
     return this.vmWsUrl;
   }
 
+  /**
+   * Runs `flutter pub get` with the SDK about to run the app, when the project
+   * has never been resolved or was resolved by another SDK. `flutter run`
+   * doesn't re-resolve a project another SDK resolved; it compiles that SDK's
+   * framework with its own Dart, and fails with errors that don't point at it.
+   */
+  private async resolvePackages(): Promise<void> {
+    const { flutterPath, projectPath, launchTimeoutMs } = this.options;
+    const reason = packagesNeedResolving(projectPath, flutterPath);
+    if (!reason) {
+      return;
+    }
+    console.warn(`[astur/android] Running '${flutterPath} pub get' in ${projectPath}: ${reason}.`);
+    const child = spawn(flutterPath, ['pub', 'get'], { cwd: projectPath, stdio: ['ignore', 'pipe', 'pipe'] });
+    let output = '';
+    child.stdout.on('data', (data: Buffer) => (output += data.toString()));
+    child.stderr.on('data', (data: Buffer) => (output += data.toString()));
+    const { code, signal, timedOut } = await new Promise<{
+      code: number | null;
+      signal: NodeJS.Signals | null;
+      timedOut: boolean;
+    }>((resolve, reject) => {
+      // Settles without waiting for 'close': a process flutter started for
+      // `pub get` can outlive the kill and hold the output pipes open.
+      const timer = setTimeout(() => {
+        child.kill('SIGKILL');
+        resolve({ code: null, signal: null, timedOut: true });
+      }, launchTimeoutMs);
+      child.once('error', (err: NodeJS.ErrnoException) => {
+        clearTimeout(timer);
+        reject(launchFailure('flutter pub get', flutterPath, err));
+      });
+      child.once('close', (exitCode, exitSignal) => {
+        clearTimeout(timer);
+        resolve({ code: exitCode, signal: exitSignal, timedOut: false });
+      });
+    });
+    if (code !== 0) {
+      const tail = output.trim().slice(-1500);
+      const outcome = timedOut ? `timed out after ${launchTimeoutMs} ms` : `failed (code ${code ?? signal})`;
+      throw new AsturError(
+        'FLUTTER_PUB_GET_FAILED',
+        `'flutter pub get' ${outcome} in ${projectPath}. Astur ran ${flutterPath}.` + (tail ? `\n\nOutput tail:\n${tail}` : ''),
+        { flutterPath, projectPath, code, signal, tail }
+      );
+    }
+  }
+
   /** Hot-restarts the app (re-runs main()) — the fast, clean way to reset state between tests. */
   async hotRestart(): Promise<void> {
     const child = this.child;
@@ -197,7 +233,7 @@ export class FlutterProcess {
     const child = this.child;
     this.child = undefined;
     this.vmWsUrl = undefined;
-    if (!child) {
+    if (!child || child.exitCode !== null || child.signalCode !== null) {
       return;
     }
     try {
