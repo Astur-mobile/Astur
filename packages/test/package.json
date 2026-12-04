@@ -1,6 +1,6 @@
 {
   "name": "@astur-mobile/test",
-  "version": "0.7.1-beta",
+  "version": "0.8.0-beta",
   "description": "Playwright-style mobile testing for real Android and iOS apps: Playwright Test fixtures, expect and composable locators, on native agents with no Appium server. Native, React Native, Flutter and WebView apps.",
   "keywords": [
     "astur",
@@ -68,10 +68,10 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@astur-mobile/android": "0.7.1-beta",
-    "@astur-mobile/core": "0.7.1-beta",
-    "@astur-mobile/ios": "0.7.1-beta",
-    "@astur-mobile/protocol": "0.7.1-beta",
+    "@astur-mobile/android": "0.8.0-beta",
+    "@astur-mobile/core": "0.8.0-beta",
+    "@astur-mobile/ios": "0.8.0-beta",
+    "@astur-mobile/protocol": "0.8.0-beta",
     "pixelmatch": "^8.0.0",
     "pngjs": "^7.0.0"
   },

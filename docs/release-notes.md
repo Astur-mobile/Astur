@@ -2,6 +2,14 @@
 
 What's new in each Astur release.
 
+## 0.8.0-beta
+
+**A reliability release.** It fixes what the first teams trying Astur ran into. On Xcode 27 an iOS simulator was mistaken for a real iPhone, so the inspector couldn't start behind a VPN or firewall ([#36](https://github.com/Astur-mobile/Astur/issues/36)). The iOS agent crashed on elements with an infinite frame ([#35](https://github.com/Astur-mobile/Astur/issues/35)). An Android double tap could arrive as two single taps. And with more than one Flutter installed, Astur now runs the one that built the APK.
+
+**Clearer, faster failures.** Assertions say what they found. Waits stop at once on errors that can't clear up, and iOS commands fail straight away once the XCUITest runner has stopped. When the iOS agent can't start, the error says where Xcode's test results are, and `--launch-timeout` gives a slow first build more time.
+
+**Upgrading:** Node.js 22 or newer is required. Screenshot comparison now uses pixelmatch 8, so exact diff counts can change slightly. The [changelog](https://github.com/Astur-mobile/Astur/blob/main/CHANGELOG.md) lists every fix.
+
 ## 0.7.1-beta
 
 A new home page, drawn around the astrolabe Astur is named after, and refreshed package pages on npm. No runtime changes.

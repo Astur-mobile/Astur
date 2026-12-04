@@ -1,6 +1,6 @@
 {
   "name": "@astur-mobile/ios",
-  "version": "0.7.1-beta",
+  "version": "0.8.0-beta",
   "description": "iOS driver for Astur: an XCUITest native agent for Playwright-style iOS testing on simulators and real devices.",
   "keywords": [
     "astur",
@@ -65,8 +65,8 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@astur-mobile/core": "0.7.1-beta",
-    "@astur-mobile/protocol": "0.7.1-beta"
+    "@astur-mobile/core": "0.8.0-beta",
+    "@astur-mobile/protocol": "0.8.0-beta"
   },
   "repository": {
     "type": "git",

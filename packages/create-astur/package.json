@@ -1,6 +1,6 @@
 {
   "name": "create-astur",
-  "version": "0.7.1-beta",
+  "version": "0.8.0-beta",
   "description": "Scaffold a Playwright-style mobile test project for Android and iOS with Astur: npm create astur@latest.",
   "keywords": [
     "astur",
@@ -65,7 +65,7 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@astur-mobile/cli": "0.7.1-beta"
+    "@astur-mobile/cli": "0.8.0-beta"
   },
   "repository": {
     "type": "git",

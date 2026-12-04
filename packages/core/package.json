@@ -1,6 +1,6 @@
 {
   "name": "@astur-mobile/core",
-  "version": "0.7.1-beta",
+  "version": "0.8.0-beta",
   "description": "Astur core runtime: sessions, composable locators, auto-waiting and assertions for Playwright-style Android and iOS testing.",
   "keywords": [
     "astur",
@@ -63,7 +63,7 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@astur-mobile/protocol": "0.7.1-beta",
+    "@astur-mobile/protocol": "0.8.0-beta",
     "pngjs": "^7.0.0"
   },
   "repository": {

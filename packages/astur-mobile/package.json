@@ -1,6 +1,6 @@
 {
   "name": "astur-mobile",
-  "version": "0.7.1-beta",
+  "version": "0.8.0-beta",
   "description": "CLI for Astur, Playwright-style mobile test automation for Android and iOS: doctor, devices, live inspector and codegen, screenshot and test. No Appium server.",
   "keywords": [
     "astur",
@@ -65,7 +65,7 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@astur-mobile/cli": "0.7.1-beta"
+    "@astur-mobile/cli": "0.8.0-beta"
   },
   "repository": {
     "type": "git",

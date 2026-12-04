@@ -6,6 +6,14 @@ sidebar:
 ---
 Qué trae cada versión de Astur.
 
+## 0.8.0-beta
+
+**Una versión de fiabilidad.** Corrige lo que encontraron los primeros equipos que probaron Astur. Con Xcode 27, un simulador de iOS se tomaba por un iPhone real, así que el inspector no arrancaba detrás de una VPN o un cortafuegos ([#36](https://github.com/Astur-mobile/Astur/issues/36)). El agente de iOS se cerraba con elementos de marco infinito ([#35](https://github.com/Astur-mobile/Astur/issues/35)). Un doble toque en Android podía llegar como dos toques simples. Y con varios Flutter instalados, Astur usa ahora el que compiló el APK.
+
+**Fallos más claros y más rápidos.** Las aserciones dicen qué encontraron. Las esperas se detienen enseguida ante errores que no se van a resolver, y los comandos de iOS fallan al momento si el ejecutor de XCUITest se ha detenido. Si el agente de iOS no arranca, el error indica dónde están los resultados de prueba de Xcode, y `--launch-timeout` da más tiempo a una primera compilación lenta.
+
+**Al actualizar:** se necesita Node.js 22 o posterior. La comparación de capturas usa ahora pixelmatch 8, así que el número exacto de píxeles distintos puede variar un poco. El [registro de cambios](https://github.com/Astur-mobile/Astur/blob/main/CHANGELOG.md) detalla cada corrección.
+
 ## 0.7.1-beta
 
 Una nueva página de inicio, dibujada en torno al astrolabio que da nombre a Astur, y páginas de paquete renovadas en npm. Sin cambios en el runtime.

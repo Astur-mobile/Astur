@@ -1,6 +1,6 @@
 {
   "name": "astur-monorepo",
-  "version": "0.7.1-beta",
+  "version": "0.8.0-beta",
   "private": true,
   "description": "Astur monorepo for device-native mobile automation.",
   "license": "Apache-2.0",
@@ -30,8 +30,8 @@
     "@playwright/test": "^1.65.2",
     "@types/node": "^26.6.11",
     "@vitest/coverage-v8": "^5.1.2",
-    "astur-mobile": "0.7.1-beta",
-    "create-astur": "0.7.1-beta",
+    "astur-mobile": "0.8.0-beta",
+    "create-astur": "0.8.0-beta",
     "typescript": "^7.0.2",
     "vite": "^8.0.13",
     "vitest": "^5.1.2"
