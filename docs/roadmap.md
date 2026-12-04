@@ -14,9 +14,9 @@ Simple Playwright-style test API
 
 ### Test authoring
 
-- **Composable locators** (unreleased): scope a lookup to a parent, `filter({ hasText, hasNotText, has, hasNot })`, combine with `and()` / `or()`, and pick with `first()` / `last()` / `nth(i)`. Composition resolves against a single tree snapshot on the host rather than being pushed into the agents, which keeps the selector a driver receives unchanged and needs no agent-protocol change on either platform. Where a composed locator lands on a uniquely nameable element, its plain selector goes to the driver so behaviour matches a plain locator instead of degrading to coordinates.
+- **Composable locators** (0.7.0-beta): scope a lookup to a parent, `filter({ hasText, hasNotText, has, hasNot })`, combine with `and()` / `or()`, and pick with `first()` / `last()` / `nth(i)`. Composition resolves against a single tree snapshot on the host rather than being pushed into the agents, which keeps the selector a driver receives unchanged and needs no agent-protocol change on either platform. Where a composed locator lands on a uniquely nameable element, its plain selector goes to the driver so behaviour matches a plain locator instead of degrading to coordinates.
 - **Locator state readers and conveniences** (0.5.0-beta): `textContent()`, `inputValue()`, `bounds()`, `count()`, `isEnabled()` / `isDisabled()` / `isSelected()` / `isFocused()`, `clear()`, and Playwright-style `waitFor({ state })`.
-- **`getByPlaceholder()`, `isChecked()`, and `isEmpty()`** (unreleased), with `toBeChecked` and `toBeEmpty` matchers. Checked state is tri-state: an element that reports none is *unknown* rather than `false`.
+- **`getByPlaceholder()`, `isChecked()`, and `isEmpty()`** (0.7.0-beta), with `toBeChecked` and `toBeEmpty` matchers. Checked state is tri-state: an element that reports none is *unknown* rather than `false`.
 - **`by.native({ ios, android })` — the raw native selector escape hatch** (0.5.0-beta), for the rare element `by.label`/`by.id`/`by.text`/`by.role`/`by.type` cannot express. `ios` is a raw XCUITest `NSPredicate` format string — Apple's own declarative query grammar, not executable code. `android` is a structured chain (`className`, `textContains`, `resourceId`, `hasChild`, `hasDescendant`, …) built entirely from androidx.test.uiautomator's `By`/`BySelector` fluent API — deliberately not an arbitrary expression language; no eval, no custom parser, no bytecode compiler. An optional `instance` picks the nth match on either platform. Requires a connected native agent. The reserved `xpath` strategy stays unimplemented; its error points here instead.
 - **Native multi-match lookup on Android** (0.5.0-beta): the UiAutomator agent serves `element.findAll` / `element.findMany`, so `queryAll()`, `count()`, `device.findAll()`, and `device.findMany()` resolve on-device in a single round trip instead of pulling a full UI-tree dump. Older installed agents fall back automatically; the iOS agent already served both.
 
@@ -30,8 +30,8 @@ Simple Playwright-style test API
 
 ### Device and tooling
 
-- **App and device introspection** (unreleased): `device.app.list()`, `device.app.foreground()`, and `device.orientation.get()`.
-- **`astur screenshot`** (unreleased) captures a device screen to a PNG without writing a test.
+- **App and device introspection** (0.7.0-beta): `device.app.list()`, `device.app.foreground()`, and `device.orientation.get()`.
+- **`astur screenshot`** (0.7.0-beta) captures a device screen to a PNG without writing a test.
 - **Inspector/codegen hardening** (0.5.0-beta): the assertion composer records the full matcher set, drag gestures are recorded into generated code, locator-less fill/expect steps are rejected instead of emitting broken code, exports come out as TypeScript or JavaScript, and browser auto-open no longer crashes the CLI on Windows (#10).
 - Android and iOS agents return structured timing and failure diagnostics through the shared protocol; actionability failures include selector, candidate snapshot, and visible/enabled/hittable/stability state where the platform exposes it. Host-side `AsturError` keeps that detail instead of dropping it at the transport boundary.
 - A manual self-hosted native smoke workflow enforces required-agent paths for Android, iOS simulator, and signed real iOS hardware.
