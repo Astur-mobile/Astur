@@ -114,6 +114,12 @@ captured 1083x1191. This usually means the baseline was recorded on a different
 device rather than that the UI changed.
 ```
 
+### The renderer matters too
+
+The same device can still draw the same screen slightly differently with a different renderer. On the Android Emulator, `-gpu host` and software rendering (SwiftShader/ANGLE) rasterize curved edges differently: the Flutter demo's hero card differs in 10 pixels on the curved edge of one rounded shape, and nowhere else. `-gpu auto` can pick either, an emulator update can change which one it picks, and CI emulators usually render in software.
+
+Record and compare baselines with the same renderer. Pin it when you start the emulator, for example `emulator -avd <name> -gpu host`, or a software mode such as `-gpu swiftshader_indirect` to match CI, instead of leaving it on `auto`.
+
 ### Recording iOS baselines: force the install
 
 On iOS, Astur skips installing when the bundle id is already present. The React

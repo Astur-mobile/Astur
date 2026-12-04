@@ -114,6 +114,12 @@ captured 1083x1191. This usually means the baseline was recorded on a different
 device rather than that the UI changed.
 ```
 
+### El renderizador también cuenta
+
+El mismo dispositivo puede dibujar la misma pantalla de forma ligeramente distinta con otro renderizador. En el emulador de Android, `-gpu host` y el renderizado por software (SwiftShader/ANGLE) rasterizan los bordes curvos de forma diferente: la tarjeta principal de la demo de Flutter difiere en 10 píxeles en el borde curvo de una forma redondeada, y en nada más. `-gpu auto` puede elegir cualquiera de los dos, una actualización del emulador puede cambiar cuál elige, y los emuladores de CI suelen renderizar por software.
+
+Graba y compara las referencias con el mismo renderizador. Fíjalo al arrancar el emulador, por ejemplo `emulator -avd <nombre> -gpu host`, o un modo por software como `-gpu swiftshader_indirect` para coincidir con CI, en lugar de dejarlo en `auto`.
+
 ### Grabar referencias de iOS: fuerza la instalación
 
 En iOS, Astur se salta la instalación cuando el bundle id ya está presente. Las builds de demostración de React Native y de Flutter **comparten el bundle id `com.astur.demo`**, así que la que se instaló primero sigue ejecutándose, y una referencia grabada entonces queda etiquetada con la build que la configuración *nombraba*, no con la que realmente se manejó.

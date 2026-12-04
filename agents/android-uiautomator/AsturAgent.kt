@@ -2,6 +2,8 @@ package dev.astur.agent
 
 import android.app.Instrumentation
 import android.graphics.Rect
+import android.os.Build
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -12,6 +14,7 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import kotlin.math.max
 import kotlin.math.min
+import java.util.Locale
 import java.util.regex.Pattern
 
 data class AsturCommand(
@@ -739,6 +742,16 @@ private class UiAutomatorBackend(
         val target = clampPoint(point)
         val normalizedInterval = intervalMs.coerceIn(20L, 500L)
 
+        when (shellDoubleTap(target, normalizedInterval)) {
+            ShellTaps.BOTH -> return
+            ShellTaps.ONE -> throw AsturAgentException(
+                "GESTURE_DOUBLE_TAP_FAILED",
+                "The input command sent the first tap of the double tap but not the second.",
+                mapOf("target" to target.toMap(), "intervalMs" to normalizedInterval)
+            )
+            ShellTaps.NONE -> Unit
+        }
+
         if (!clickPoint(target)) {
             throw AsturAgentException(
                 "GESTURE_DOUBLE_TAP_FAILED",
@@ -755,6 +768,35 @@ private class UiAutomatorBackend(
                 "UiAutomator failed to execute the second tap of a double-tap gesture.",
                 mapOf("target" to target.toMap(), "intervalMs" to normalizedInterval)
             )
+        }
+    }
+
+    // Sends both taps with the `input` command, which on Android 12+ is a thin
+    // wrapper over `cmd input`. UiAutomation injection applies a window
+    // transaction and waits for SurfaceFlinger to report it before every
+    // finger-down and after every finger-up. On a busy emulator, right after a
+    // scroll, that wait took 100-350 ms and landed between the two taps, so apps
+    // counted two single taps. `input` injects without it. NONE means nothing
+    // reached the app, so the caller can still fall back to injection.
+    private fun shellDoubleTap(target: AsturPoint, intervalMs: Long): ShellTaps {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return ShellTaps.NONE
+        }
+        val tap = "input tap ${target.x} ${target.y}"
+        val pause = String.format(Locale.ROOT, "%.3f", intervalMs / 1000.0)
+        val script = "$tap && echo $SHELL_TAP_MARKER && sleep $pause && $tap && echo $SHELL_TAP_MARKER\nexit\n"
+
+        sendingInput()
+        val output = runCatching {
+            val (stdout, stdin) = instrumentation.uiAutomation.executeShellCommandRw("sh")
+            ParcelFileDescriptor.AutoCloseOutputStream(stdin).use { it.write(script.toByteArray()) }
+            ParcelFileDescriptor.AutoCloseInputStream(stdout).use { it.readBytes().toString(Charsets.UTF_8) }
+        }.getOrNull() ?: return ShellTaps.NONE
+
+        return when (output.lines().count { it.trim() == SHELL_TAP_MARKER }) {
+            0 -> ShellTaps.NONE
+            1 -> ShellTaps.ONE
+            else -> ShellTaps.BOTH
         }
     }
 
@@ -1547,6 +1589,8 @@ private class UiAutomatorBackend(
     }
 
     private companion object {
+        private const val SHELL_TAP_MARKER = "astur-tap-sent"
+
         private val roleClassMapping: Map<String, List<String>> = mapOf(
             "button" to listOf("android.widget.Button", "android.widget.ImageButton"),
             "checkbox" to listOf("android.widget.CheckBox"),
@@ -1662,6 +1706,8 @@ private fun Map<String, Any?>.longValue(key: String): Long? {
 
 /** How often an element that was found but is not yet actionable is checked again. */
 private const val ACTIONABILITY_POLL_MS = 100L
+
+private enum class ShellTaps { NONE, ONE, BOTH }
 
 private class AsturAgentException(
     val code: String,
