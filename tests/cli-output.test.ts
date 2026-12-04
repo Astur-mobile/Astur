@@ -569,4 +569,20 @@ describe('CLI platform-aware output', () => {
     // Still the same value once the browser parses it.
     expect(JSON.parse(bootstrap!).name).toBe(name);
   });
+
+  it('writes a device name with replacement patterns into the page as it is', () => {
+    // The device goes into the client script through String.replace, where
+    // "$&" and friends in a replacement string stand for parts of the match.
+    const name = "$& $` $' $$ $1";
+    const html = __testing.inspectorServer.buildInspectorHtml({
+      id: 'ABC',
+      name,
+      platform: 'ios',
+      kind: 'real',
+      state: 'online'
+    });
+
+    const bootstrap = html.match(/let currentDevice = ([^\n]*);\n/)?.[1];
+    expect(JSON.parse(bootstrap!).name).toBe(name);
+  });
 });

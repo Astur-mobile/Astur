@@ -1,0 +1,16 @@
+{
+  // The Inspector's client script runs in the browser, so it is checked
+  // against the DOM types instead of Node's. Nothing is emitted: the server
+  // reads the file as it is.
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "strict": false,
+    "skipLibCheck": true,
+    "types": []
+  },
+  "files": ["assets/inspector-client.js"]
+}
