@@ -134,7 +134,7 @@ The same specs run against the **Flutter** build of the demo app via a dedicated
 This example expects:
 
 - the Flutter demo APK at `assets/astur.demo.android_flutter.apk` (a **debug** build)
-- the `flutter` CLI on `PATH` (or `ASTUR_FLUTTER_PATH`)
+- the Flutter version that built the demo APK, installed. Astur finds it on `PATH` or in the usual install folders; set `ASTUR_FLUTTER_PATH` to pick one yourself
 - `ASTUR_FLUTTER_PROJECT` set to the Flutter app source directory (the folder with `pubspec.yaml`)
 
 ```bash

@@ -59,7 +59,7 @@ Flutter pinta sus propios píxeles en lugar de usar widgets nativos, así que en
 
 - **Una build debug (o profile).** El servicio Dart VM solo existe en builds debug y profile: un APK `--release` no se puede manejar así.
 - **`ASTUR_FLUTTER_PROJECT`** — la ruta al directorio **fuente** de la app Flutter (la carpeta con `pubspec.yaml`). Se usa como directorio de trabajo de `flutter run` para que el compilador de expresiones esté disponible.
-- **La CLI de `flutter`** en el `PATH`, o **`ASTUR_FLUTTER_PATH`** apuntando al binario. Astur también busca en ubicaciones habituales (`~/development/flutter/bin`, `~/fvm/default/bin`, Homebrew, …).
+- **El SDK de Flutter que compiló el APK.** Astur evalúa Dart dentro de la app, y la app solo acepta código compilado por el SDK de Dart con el que se construyó. Astur lo lee del APK y ejecuta el `flutter` que coincide entre el del `PATH`, `FLUTTER_ROOT` y las ubicaciones habituales (`~/development/flutter/bin`, `~/fvm/default/bin`, Homebrew, …). Si no puede saberlo, usa el del `PATH`. Define **`ASTUR_FLUTTER_PATH`** para elegir tú el binario de `flutter`. Antes de `flutter run`, Astur ejecuta `flutter pub get` con ese mismo SDK si el proyecto aún no se ha resuelto o se resolvió con otro.
 - Opcional: **`ASTUR_FLUTTER=1`** fuerza el camino de Flutter y `ASTUR_FLUTTER=0` lo desactiva (si no, la detección es automática).
 
 ```bash

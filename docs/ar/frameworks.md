@@ -59,7 +59,7 @@
 
 - **بناء debug (أو profile).** فخدمة Dart VM موجودة في بنائي debug/profile فقط — ولا يمكن قيادة حزمة `--release` بهذه الطريقة.
 - **‏`ASTUR_FLUTTER_PROJECT`** — مسار مجلد **مصدر** تطبيق Flutter (المجلد الذي يحوي `pubspec.yaml`). ويُستخدم كمجلد عمل للأمر `flutter run` كي يتوفّر مترجم التعابير.
-- **أمر `flutter`** في `PATH`، أو **`ASTUR_FLUTTER_PATH`** مشيرًا إلى الملف التنفيذي. كما يفحص Astur مواقع التثبيت الشائعة (`~/development/flutter/bin`، `~/fvm/default/bin`، Homebrew، …).
+- **إصدار Flutter SDK الذي بُني به ملف APK.** يُقيّم Astur شيفرة Dart داخل التطبيق، والتطبيق لا يقبل إلا شيفرة مترجمة بنفس Dart SDK الذي بُني به. يقرأ Astur ذلك من ملف APK ويشغّل أمر `flutter` المطابق من بين الموجود في `PATH` و`FLUTTER_ROOT` ومواقع التثبيت الشائعة (`~/development/flutter/bin`، `~/fvm/default/bin`، Homebrew، …). وإن تعذّرت معرفة ذلك، يستخدم الموجود في `PATH`. عيّن **`ASTUR_FLUTTER_PATH`** لتختار الملف التنفيذي بنفسك. وقبل `flutter run`، يشغّل Astur الأمر `flutter pub get` بنفس SDK إن لم تُحلّ حزم المشروع بعد أو حُلّت بإصدار آخر.
 - اختياري: **`ASTUR_FLUTTER=1`** يفرض مسار Flutter، و `ASTUR_FLUTTER=0` يعطّله (وإلا فالاكتشاف تلقائي).
 
 ```bash
