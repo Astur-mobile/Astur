@@ -27,8 +27,8 @@
     "sync:sponsors": "node ./scripts/sync-sponsors.mjs"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.2",
-    "@types/node": "^26.6.11",
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^5.1.2",
     "astur-mobile": "0.8.0-beta",
     "create-astur": "0.8.0-beta",
