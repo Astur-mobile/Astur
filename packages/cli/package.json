@@ -71,7 +71,7 @@
     "@astur-mobile/core": "0.8.0-beta",
     "@astur-mobile/ios": "0.8.0-beta",
     "@astur-mobile/protocol": "0.8.0-beta",
-    "ws": "^8.23.1"
+    "ws": "^8.23.3"
   },
   "devDependencies": {
     "@types/ws": "^8.18.2"

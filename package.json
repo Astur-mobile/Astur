@@ -27,12 +27,12 @@
     "sync:sponsors": "node ./scripts/sync-sponsors.mjs"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.2",
-    "@types/node": "^26.6.11",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^5.1.2",
     "astur-mobile": "0.8.0-beta",
     "create-astur": "0.8.0-beta",
-    "typescript": "^7.0.2",
+    "typescript": "^7.1.2",
     "vite": "^8.0.13",
     "vitest": "^5.1.2"
   },
